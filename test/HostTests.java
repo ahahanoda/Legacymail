@@ -176,13 +176,18 @@ public class HostTests {
 
     static String attempt(String host, int port, Trust t) {
         String r = once(host, port, t);
-        return r.equals("error") ? once(host, port, t) : r; // retry network hiccups
+        return r.equals("error") || r.equals("unreachable") ? once(host, port, t) : r; // retry
     }
 
     static String once(String host, int port, Trust t) {
         Connection c = new Connection();
         try {
-            c.open(host, port, OUT);
+            try {
+                c.open(host, port, OUT);
+            } catch (java.io.IOException e) {
+                System.out.println("    " + e.getMessage());
+                return "unreachable";
+            }
             c.startTls(host, port, t, OUT);
             return "ok";
         } catch (Exception e) {
@@ -193,14 +198,25 @@ public class HostTests {
         }
     }
 
+    /** Third party test sites may be down; that says nothing about this code. */
+    static void site(String name, String expected, String host) throws Exception {
+        String r = attempt(host, 443, trust(false));
+        if (r.equals("unreachable")) {
+            System.out.println("SKIP " + name + " (unreachable)");
+        } else {
+            check(name, expected, r);
+        }
+    }
+
     static void online() throws Exception {
         Trust t = trust(false);
         String[][] good = {{"imap.gmail.com", "993"}, {"imap.gmail.com", "993"}, {"smtp.gmail.com", "465"},
-            {"imap.mail.yahoo.co.jp", "993"}, {"smtp.mail.yahoo.co.jp", "465"}, {"imap.mail.yahoo.com", "993"},
-            {"valid.x1.test-certs.letsencrypt.org", "443"}, {"valid.x2.test-certs.letsencrypt.org", "443"}};
+            {"imap.mail.yahoo.co.jp", "993"}, {"smtp.mail.yahoo.co.jp", "465"}, {"imap.mail.yahoo.com", "993"}};
         for (String[] g : good) {
             check("connect " + g[0], "ok", attempt(g[0], Integer.parseInt(g[1]), t));
         }
+        site("connect ISRG X1", "ok", "valid.x1.test-certs.letsencrypt.org");
+        site("connect ISRG X2", "ok", "valid.x2.test-certs.letsencrypt.org");
         Account a = new Account();
         a.smtpPort = 587;
         a.smtpStartTls = true;
@@ -209,10 +225,13 @@ public class HostTests {
         s.quit();
         check("starttls 587", true, true);
         for (String h : new String[] {"expired", "wrong.host", "self-signed", "untrusted-root"}) {
-            check("reject " + h, "certificate rejected", attempt(h + ".badssl.com", 443, t));
+            site("reject " + h, "certificate rejected", h + ".badssl.com");
         }
         Tls.forgetSessions();
         check("reject without roots", "certificate rejected", attempt("imap.gmail.com", 993, new Trust(false)));
-        check("skip verification", "ok", attempt("self-signed.badssl.com", 443, trust(true)));
+        String r = attempt("self-signed.badssl.com", 443, trust(true));
+        if (!r.equals("unreachable")) {
+            check("skip verification", "ok", r);
+        }
     }
 }
