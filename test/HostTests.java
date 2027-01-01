@@ -172,6 +172,11 @@ public class HostTests {
     };
 
     static String attempt(String host, int port, Trust t) {
+        String r = once(host, port, t);
+        return r.equals("error") ? once(host, port, t) : r; // retry network hiccups
+    }
+
+    static String once(String host, int port, Trust t) {
         Connection c = new Connection();
         try {
             c.open(host, port, OUT);
@@ -189,7 +194,7 @@ public class HostTests {
         Trust t = trust(false);
         String[][] good = {{"imap.gmail.com", "993"}, {"imap.gmail.com", "993"}, {"smtp.gmail.com", "465"},
             {"imap.mail.yahoo.co.jp", "993"}, {"smtp.mail.yahoo.co.jp", "465"}, {"imap.mail.yahoo.com", "993"},
-            {"valid-isrgrootx1.letsencrypt.org", "443"}, {"valid-isrgrootx2.letsencrypt.org", "443"}};
+            {"valid.x1.test-certs.letsencrypt.org", "443"}, {"valid.x2.test-certs.letsencrypt.org", "443"}};
         for (String[] g : good) {
             check("connect " + g[0], "ok", attempt(g[0], Integer.parseInt(g[1]), t));
         }
