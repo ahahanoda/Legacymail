@@ -1,16 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/scroll"
-    android:layout_width="fill_parent" android:layout_height="fill_parent">
-    <LinearLayout android:layout_width="fill_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:padding="8dip">
-        <TextView android:id="@+id/subject_text" android:layout_width="fill_parent"
-            android:layout_height="wrap_content" android:textSize="18sp" android:textStyle="bold" />
-        <TextView android:id="@+id/header_text" android:layout_width="fill_parent"
-            android:layout_height="wrap_content" android:textSize="12sp" />
-        <Button android:id="@+id/reply" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:text="@string/reply" />
-        <TextView android:id="@+id/body_text" android:layout_width="fill_parent"
-            android:layout_height="wrap_content" android:textSize="15sp" />
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="fill_parent" android:layout_height="fill_parent"
+    android:orientation="vertical">
+    <ScrollView android:id="@+id/scroll"
+        android:layout_width="fill_parent" android:layout_height="0dip" android:layout_weight="1">
+        <LinearLayout android:layout_width="fill_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:padding="8dip">
+            <TextView android:id="@+id/subject_text" android:layout_width="fill_parent"
+                android:layout_height="wrap_content" android:textSize="18sp" android:textStyle="bold" />
+            <TextView android:id="@+id/header_text" android:layout_width="fill_parent"
+                android:layout_height="wrap_content" android:textSize="12sp" android:paddingBottom="8dip" />
+            <TextView android:id="@+id/body_text" android:layout_width="fill_parent"
+                android:layout_height="wrap_content" android:textSize="15sp" />
+        </LinearLayout>
+    </ScrollView>
+    <LinearLayout android:id="@+id/buttons" android:layout_width="fill_parent"
+        android:layout_height="wrap_content">
+        <Button android:id="@+id/newer" android:layout_width="0dip" android:layout_height="wrap_content"
+            android:layout_weight="2" android:text="@string/newer" />
+        <Button android:id="@+id/reply" android:layout_width="0dip" android:layout_height="wrap_content"
+            android:layout_weight="3" android:text="@string/reply" />
+        <Button android:id="@+id/reply_all" android:layout_width="0dip" android:layout_height="wrap_content"
+            android:layout_weight="3" android:text="@string/reply_all" />
+        <Button android:id="@+id/delete" android:layout_width="0dip" android:layout_height="wrap_content"
+            android:layout_weight="3" android:text="@string/delete" />
+        <Button android:id="@+id/older" android:layout_width="0dip" android:layout_height="wrap_content"
+            android:layout_weight="2" android:text="@string/older" />
     </LinearLayout>
-</ScrollView>
+</LinearLayout>

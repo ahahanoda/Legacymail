@@ -62,8 +62,16 @@ jobs:
           mkdir -p build/host
           CP=libs/bcprov.jar:libs/bctls.jar:libs/bcutil.jar
           "$JAVA_HOME/bin/javac" -encoding UTF-8 -cp $CP -d build/host \
-            $(find src/io/github/ahahanoda/legacymail/net src/io/github/ahahanoda/legacymail/mail -name '*.java') test/HostTests.java
+            $(find src/io/github/ahahanoda/legacymail/net src/io/github/ahahanoda/legacymail/mail -name '*.java') test/HostTests.java test/ServerTests.java
           "$JAVA_HOME/bin/java" -cp $CP:build/host HostTests offline
+
+      - name: End to end tests against Dovecot and an SMTP server
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq dovecot-imapd > /dev/null
+          sudo systemctl stop dovecot || true
+          python3 -m pip install -q aiosmtpd==1.4.6
+          test/server.sh libs/bcprov.jar:libs/bctls.jar:libs/bcutil.jar:build/host
 
       # Depends on third party servers, so a failure here does not hide the APK.
       - name: Live TLS tests

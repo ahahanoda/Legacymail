@@ -6,6 +6,7 @@ import java.util.List;
 public class Message {
     public long uid;
     public boolean seen;
+    public boolean flagged;
     public long date;
     public String subject = "";
     public String from = "";

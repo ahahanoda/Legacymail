@@ -8,6 +8,9 @@ import java.util.List;
 import io.github.ahahanoda.legacymail.mail.Account;
 import io.github.ahahanoda.legacymail.mail.Base64Codec;
 import io.github.ahahanoda.legacymail.mail.Charsets;
+import io.github.ahahanoda.legacymail.mail.Folder;
+import io.github.ahahanoda.legacymail.mail.MailCache;
+import io.github.ahahanoda.legacymail.mail.Outgoing;
 import io.github.ahahanoda.legacymail.mail.ImapClient;
 import io.github.ahahanoda.legacymail.mail.Message;
 import io.github.ahahanoda.legacymail.mail.Mime;
@@ -67,6 +70,7 @@ public class HostTests {
                         + "<div>x &lt; y</div><script>a<b</script></body></html>"));
         imap();
         smtp();
+        misc();
         chains();
     }
 
@@ -131,20 +135,46 @@ public class HostTests {
         check("logout without connection", true, true);
     }
 
+    static Outgoing out(String to, String subject, String body) {
+        Outgoing o = new Outgoing();
+        o.to = to;
+        o.subject = subject;
+        o.body = body;
+        return o;
+    }
+
+    static void misc() throws Exception {
+        check("addresses", "[a@x.jp, b@y.jp, c@z.jp]",
+                SmtpClient.addresses("\u5c71\u7530, \u592a\u90ce <a@x.jp>, \"q@no.jp\" <b@y.jp>, c@z.jp").toString());
+        check("modified utf-7", "\u65e5\u672c\u8a9e & x", Folder.decodeName("&ZeVnLIqe- &- x"));
+        MailCache c = new MailCache();
+        c.uidValidity = 9;
+        Message m = new Message();
+        m.uid = 5;
+        m.flagged = true;
+        m.subject = "\u4ef6\u540d";
+        c.messages.add(m);
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        c.write(bos);
+        MailCache d = MailCache.read(new ByteArrayInputStream(bos.toByteArray()));
+        check("cache", "9 5 true \u4ef6\u540d", d.uidValidity + " " + d.messages.get(0).uid + " "
+                + d.messages.get(0).flagged + " " + d.messages.get(0).subject);
+    }
+
     static void smtp() throws Exception {
         ByteArrayOutputStream sent = new ByteArrayOutputStream();
         String script = "250 ok\r\n250 ok\r\n354 go\r\n250 ok\r\n";
         Account a = new Account();
         a.email = "me@example.com";
         SmtpClient s = new SmtpClient(new Connection(new ByteArrayInputStream(b(script)), sent));
-        s.send(a, "\"Doe, J\" <j@example.com>", "\u65e5\u672c\r\nBcc: evil@example.com", "hi", null, null, Log.NONE);
+        s.send(a, out("\"Doe, J\" <j@example.com>", "\u65e5\u672c\r\nBcc: evil@example.com", "hi"), Log.NONE);
         String out = sent.toString("UTF-8");
         check("smtp envelope", true, out.startsWith("MAIL FROM:<me@example.com>\r\nRCPT TO:<j@example.com>\r\nDATA\r\n"));
         check("no header injection", false, out.contains("\r\nBcc:"));
         check("smtp terminator", true, out.endsWith("aGk=\r\n.\r\n"));
         boolean refused = false;
         try {
-            s.send(a, "a@b.com>\r\nRCPT TO:<x@y.com", "s", "b", null, null, Log.NONE);
+            s.send(a, out("a@b.com>\r\nRCPT TO:<x@y.com", "s", "b"), Log.NONE);
         } catch (java.io.IOException e) {
             refused = true;
         }

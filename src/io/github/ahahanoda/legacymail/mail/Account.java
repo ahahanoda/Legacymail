@@ -1,6 +1,14 @@
 package io.github.ahahanoda.legacymail.mail;
 
 public class Account {
+    /** Local identifier; 0 for an account that has not been stored yet. */
+    public int id;
+    /** Display name used in the From header. */
+    public String name = "";
+    public String signature = "";
+    public boolean skipVerify = false;
+    /** Gmail stores sent mail by itself; many other servers do not. */
+    public boolean saveSent = false;
     public String email = "";
     public String user = "";
     public String password = "";

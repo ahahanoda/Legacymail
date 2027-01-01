@@ -4,9 +4,17 @@
     android:fillViewport="true">
     <LinearLayout android:layout_width="fill_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:padding="6dip">
-        <EditText android:id="@+id/to" android:layout_width="fill_parent" android:layout_height="wrap_content"
-            android:hint="@string/to" android:inputType="textEmailAddress" android:imeOptions="actionNext"
-            android:nextFocusDown="@+id/subject" />
+        <Spinner android:id="@+id/from" android:layout_width="fill_parent" android:layout_height="wrap_content"
+            android:prompt="@string/from" />
+        <MultiAutoCompleteTextView android:id="@+id/to" android:layout_width="fill_parent"
+            android:layout_height="wrap_content" android:hint="@string/to" android:inputType="textEmailAddress"
+            android:imeOptions="actionNext" />
+        <MultiAutoCompleteTextView android:id="@+id/cc" android:layout_width="fill_parent"
+            android:layout_height="wrap_content" android:hint="Cc" android:inputType="textEmailAddress"
+            android:imeOptions="actionNext" android:visibility="gone" />
+        <MultiAutoCompleteTextView android:id="@+id/bcc" android:layout_width="fill_parent"
+            android:layout_height="wrap_content" android:hint="Bcc" android:inputType="textEmailAddress"
+            android:imeOptions="actionNext" android:visibility="gone" />
         <EditText android:id="@+id/subject" android:layout_width="fill_parent" android:layout_height="wrap_content"
             android:hint="@string/subject" android:inputType="text|textCapSentences" android:imeOptions="actionNext"
             android:nextFocusDown="@+id/body" />

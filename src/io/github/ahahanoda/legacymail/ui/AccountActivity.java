@@ -2,9 +2,7 @@ package io.github.ahahanoda.legacymail.ui;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.OutputStream;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -32,6 +30,8 @@ public class AccountActivity extends Activity {
     };
 
     private int preset;
+    /** 0 until a new account is first stored. */
+    private int id;
 
     private EditText edit(int id) {
         return (EditText) findViewById(id);
@@ -48,7 +48,12 @@ public class AccountActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.account);
-        Account a = Prefs.account(this);
+        Account stored = Prefs.account(this, getIntent().getIntExtra("id", 0));
+        Account a = stored != null ? stored : new Account();
+        id = a.id;
+        edit(R.id.name).setText(a.name);
+        edit(R.id.signature).setText(a.signature);
+        check(R.id.save_sent).setChecked(a.saveSent);
         edit(R.id.email).setText(a.email);
         edit(R.id.user).setText(a.user);
         edit(R.id.password).setText(a.password);
@@ -57,7 +62,7 @@ public class AccountActivity extends Activity {
         edit(R.id.smtp_host).setText(a.smtpHost);
         edit(R.id.smtp_port).setText(String.valueOf(a.smtpPort));
         check(R.id.starttls).setChecked(a.smtpStartTls);
-        check(R.id.skip_verify).setChecked(Prefs.skipVerify(this));
+        check(R.id.skip_verify).setChecked(a.skipVerify);
 
         preset = HOSTS.length;
         for (int i = 0; i < HOSTS.length; i++) {
@@ -80,6 +85,7 @@ public class AccountActivity extends Activity {
                     edit(R.id.smtp_host).setText(HOSTS[position][1]);
                     edit(R.id.smtp_port).setText("465");
                     check(R.id.starttls).setChecked(false);
+                    check(R.id.save_sent).setChecked(position == 1);
                 }
                 preset = position;
             }
@@ -96,7 +102,6 @@ public class AccountActivity extends Activity {
         findViewById(R.id.save).setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 if (save()) {
-                    setResult(RESULT_OK);
                     finish();
                 }
             }
@@ -104,9 +109,15 @@ public class AccountActivity extends Activity {
         findViewById(R.id.test).setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 if (save()) {
-                    setResult(RESULT_OK);
+                    findViewById(R.id.logout).setVisibility(View.VISIBLE);
                     test();
                 }
+            }
+        });
+        findViewById(R.id.logout).setVisibility(id == 0 ? View.GONE : View.VISIBLE);
+        findViewById(R.id.logout).setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                confirmLogout();
             }
         });
         findViewById(R.id.cert_add).setOnClickListener(new View.OnClickListener() {
@@ -141,6 +152,11 @@ public class AccountActivity extends Activity {
 
     private boolean save() {
         Account a = new Account();
+        a.id = id;
+        a.name = text(R.id.name);
+        a.signature = edit(R.id.signature).getText().toString();
+        a.saveSent = check(R.id.save_sent).isChecked();
+        a.skipVerify = check(R.id.skip_verify).isChecked();
         a.email = text(R.id.email);
         a.user = text(R.id.user);
         a.password = edit(R.id.password).getText().toString();
@@ -153,13 +169,24 @@ public class AccountActivity extends Activity {
             toast("メールアドレス・パスワード・サーバー・ポートを入力してください");
             return false;
         }
-        Prefs.save(this, a, check(R.id.skip_verify).isChecked());
+        Prefs.save(this, a);
+        id = a.id;
         return true;
+    }
+
+    private void confirmLogout() {
+        new AlertDialog.Builder(this).setTitle("ログアウト")
+                .setMessage("このアカウントの設定とパスワードを端末から削除します。サーバー上のメールは消えません。")
+                .setPositiveButton("ログアウト", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        Prefs.remove(AccountActivity.this, id);
+                        finish();
+                    }
+                }).setNegativeButton("キャンセル", null).show();
     }
 
     private void addCertificate() {
         File source = new File(text(R.id.cert_path));
-        File target = new File(Prefs.customCertDir(this), "user-" + System.currentTimeMillis());
         try {
             if (!source.isFile() || source.length() > 512 * 1024) {
                 throw new java.io.IOException("ファイルがないか大きすぎます");
@@ -170,19 +197,7 @@ public class AccountActivity extends Activity {
             } finally {
                 check.close();
             }
-            InputStream in = new FileInputStream(source);
-            OutputStream out = new FileOutputStream(target);
-            try {
-                byte[] buf = new byte[4096];
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    out.write(buf, 0, n);
-                }
-            } finally {
-                in.close();
-                out.close();
-            }
-            Prefs.resetTrust();
+            Prefs.addCustomCert(this, source);
             toast("証明書を追加しました");
         } catch (Exception e) {
             new AlertDialog.Builder(this).setTitle("追加できません").setMessage(e.getMessage())
@@ -191,12 +206,12 @@ public class AccountActivity extends Activity {
     }
 
     private void test() {
-        final Account a = Prefs.account(this);
+        final Account a = Prefs.account(this, id);
         final TextView log = (TextView) findViewById(R.id.log);
         log.setText("");
         new NetTask(this, "接続テスト中... (古い端末では時間がかかります)") {
             protected void work() throws Exception {
-                Trust trust = Prefs.trust(activity);
+                Trust trust = Prefs.trust(activity, a);
                 line("ルート証明書: " + trust.size() + "件");
                 line("--- IMAP ---");
                 ImapClient imap = new ImapClient(newConnection());

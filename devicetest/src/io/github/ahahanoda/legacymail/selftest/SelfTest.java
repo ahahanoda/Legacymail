@@ -118,13 +118,15 @@ public class SelfTest extends Instrumentation {
 
     private void screens() {
         try {
-            final Activity account = open(AccountActivity.class, null);
+            // Settings of version 1.0, which the update must carry over.
+            getTargetContext().getSharedPreferences("account", 0).edit().putString("email", "a@example.invalid")
+                    .putString("password", "x").putString("imapHost", "imap.invalid").commit();
+
+            final Activity account = open(AccountActivity.class, new Intent().putExtra("id", 1));
             shot(account, "account");
             account.finish();
 
             // An unresolvable server: the inbox draws without logging in anywhere.
-            getTargetContext().getSharedPreferences("account", 0).edit().putString("email", "a@example.invalid")
-                    .putString("password", "x").putString("imapHost", "imap.invalid").commit();
             final InboxActivity inbox = (InboxActivity) open(InboxActivity.class, null);
             final List<Message> list = new ArrayList<Message>();
             list.add(sample("\u4f1a\u8b70\u306e\u304a\u77e5\u3089\u305b", "\u5c71\u7530 \u592a\u90ce <taro@example.com>", false));
@@ -160,8 +162,14 @@ public class SelfTest extends Instrumentation {
                     new Intent().putExtra("to", "taro@example.com").putExtra("subject", "Re: test"));
             shot(compose, "compose");
             compose.finish();
-            getTargetContext().getSharedPreferences("account", 0).edit().clear().commit();
-            result("screens", null);
+            android.content.SharedPreferences now = getTargetContext().getSharedPreferences("accounts", 0);
+            String email = now.getString("a1.email", "");
+            boolean oldLeft = getTargetContext().getSharedPreferences("account", 0).contains("email");
+            now.edit().clear().commit();
+            if (!email.equals("a@example.invalid") || oldLeft) {
+                throw new AssertionError("migration: " + email + " " + oldLeft);
+            }
+            result("screens and settings migration", null);
         } catch (Throwable t) {
             result("screens", t);
         }

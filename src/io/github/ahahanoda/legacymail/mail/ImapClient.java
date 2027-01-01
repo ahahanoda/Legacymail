@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.GregorianCalendar;
 import java.util.List;
 import java.util.Locale;
@@ -24,6 +25,8 @@ public class ImapClient {
     private final Connection c;
     private int tag;
     private int exists;
+    private long uidValidity;
+    private String capabilities = "";
 
     public ImapClient(Connection c) {
         this.c = c;
@@ -49,6 +52,19 @@ public class ImapClient {
         c.writeLine("");
         finish(t, "ログイン", new ArrayList<List<Object>>());
         log.line("IMAPログイン成功");
+        StringBuilder caps = new StringBuilder(" ");
+        for (List<Object> r : command("CAPABILITY", "機能の確認")) {
+            if (r.size() > 2 && "CAPABILITY".equalsIgnoreCase(str(r.get(1)))) {
+                for (int i = 2; i < r.size(); i++) {
+                    caps.append(str(r.get(i)).toUpperCase(Locale.US)).append(' ');
+                }
+            }
+        }
+        capabilities = caps.toString();
+    }
+
+    private boolean has(String capability) {
+        return capabilities.indexOf(" " + capability + " ") >= 0;
     }
 
     private void argument(String s) throws IOException {
@@ -102,19 +118,89 @@ public class ImapClient {
     }
 
     public int select() throws IOException {
+        return select("INBOX", 0);
+    }
+
+    /**
+     * @param expected UIDVALIDITY the caller's UIDs belong to, or 0. A mismatch
+     *        means the same UID may now be a different message.
+     */
+    public int select(String folder, long expected) throws IOException {
         exists = 0;
-        command("SELECT INBOX", "受信トレイの選択");
+        uidValidity = 0;
+        String t = nextTag();
+        c.write(t + " SELECT ");
+        argument(folder);
+        c.writeLine("");
+        List<List<Object>> untagged = new ArrayList<List<Object>>();
+        finish(t, "フォルダの選択", untagged);
+        for (List<Object> r : untagged) {
+            if (r.size() > 2 && "OK".equalsIgnoreCase(str(r.get(1)))) {
+                String text = str(r.get(2));
+                if (text.toUpperCase(Locale.US).startsWith("[UIDVALIDITY ") && text.indexOf(']') > 0) {
+                    uidValidity = number(text.substring(13, text.indexOf(']')));
+                }
+            }
+        }
+        if (expected != 0 && expected != uidValidity) {
+            throw new IOException("一覧が古くなっています。更新してからやり直してください");
+        }
         return exists;
     }
 
+    public long uidValidity() {
+        return uidValidity;
+    }
+
+    private static final String LIST_ITEMS =
+            " (UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM TO DATE)])";
+
     /** Newest first. */
     public List<Message> list(int max) throws IOException {
-        List<Message> result = new ArrayList<Message>();
-        if (select() == 0) {
-            return result;
+        return list("INBOX", max);
+    }
+
+    public List<Message> list(String folder, int max) throws IOException {
+        if (select(folder, 0) == 0) {
+            return new ArrayList<Message>();
         }
-        List<List<Object>> rs = command("FETCH " + Math.max(1, exists - max + 1) + ":" + exists
-                + " (UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE)])", "一覧の取得");
+        return messages(command("FETCH " + Math.max(1, exists - max + 1) + ":" + exists + LIST_ITEMS,
+                "一覧の取得"));
+    }
+
+    /** Server side full text search, newest first. */
+    public List<Message> search(String folder, String query, int max) throws IOException {
+        select(folder, 0);
+        String t = nextTag();
+        c.write(t + " UID SEARCH CHARSET UTF-8 TEXT ");
+        argument(query.replace('\r', ' ').replace('\n', ' '));
+        c.writeLine("");
+        List<List<Object>> untagged = new ArrayList<List<Object>>();
+        finish(t, "検索", untagged);
+        List<Long> uids = new ArrayList<Long>();
+        for (List<Object> r : untagged) {
+            if (r.size() > 1 && "SEARCH".equalsIgnoreCase(str(r.get(1)))) {
+                for (int i = 2; i < r.size(); i++) {
+                    long uid = number(r.get(i));
+                    if (uid > 0) {
+                        uids.add(Long.valueOf(uid));
+                    }
+                }
+            }
+        }
+        if (uids.isEmpty()) {
+            return new ArrayList<Message>();
+        }
+        Collections.sort(uids);
+        StringBuilder set = new StringBuilder();
+        for (int i = Math.max(0, uids.size() - max); i < uids.size(); i++) {
+            set.append(set.length() > 0 ? "," : "").append(uids.get(i));
+        }
+        return messages(command("UID FETCH " + set + LIST_ITEMS, "検索結果の取得"));
+    }
+
+    private static List<Message> messages(List<List<Object>> rs) {
+        List<Message> result = new ArrayList<Message>();
         for (List<Object> r : rs) {
             List<?> items = fetchItems(r);
             if (items == null) {
@@ -123,17 +209,99 @@ public class ImapClient {
             Message m = new Message();
             m.uid = number(value(items, "UID"));
             Object flags = value(items, "FLAGS");
-            m.seen = flags != null && flags.toString().toLowerCase(Locale.US).indexOf("\\seen") >= 0;
+            String f = flags == null ? "" : flags.toString().toLowerCase(Locale.US);
+            if (f.indexOf("\\deleted") >= 0) {
+                continue;
+            }
+            m.seen = f.indexOf("\\seen") >= 0;
+            m.flagged = f.indexOf("\\flagged") >= 0;
             m.date = internalDate(str(value(items, "INTERNALDATE")));
             Map<String, byte[]> h = Mime.headers(bytes(value(items, "BODY[HEADER")));
             m.subject = Mime.decodeHeader(h.get("subject"));
             m.from = Mime.decodeHeader(h.get("from"));
+            m.to = Mime.decodeHeader(h.get("to"));
             if (m.uid > 0) {
                 result.add(m);
             }
         }
-        Collections.reverse(result);
+        Collections.sort(result, new Comparator<Message>() {
+            public int compare(Message a, Message b) {
+                return a.uid < b.uid ? 1 : a.uid > b.uid ? -1 : 0;
+            }
+        });
         return result;
+    }
+
+    public List<Folder> folders() throws IOException {
+        List<Folder> result = new ArrayList<Folder>();
+        for (List<Object> r : command("LIST \"\" \"*\"", "フォルダ一覧の取得")) {
+            if (r.size() < 5 || !"LIST".equalsIgnoreCase(str(r.get(1))) || !(r.get(2) instanceof List<?>)) {
+                continue;
+            }
+            String attributes = r.get(2).toString().toLowerCase(Locale.US);
+            if (attributes.indexOf("\\noselect") >= 0 || attributes.indexOf("\\nonexistent") >= 0) {
+                continue;
+            }
+            String raw = Charsets.decode(bytes(r.get(4)), "utf-8");
+            result.add(new Folder(raw, r.get(3) == null ? "" : str(r.get(3)), attributes));
+        }
+        Folder.resolveSpecial(result);
+        return result;
+    }
+
+    public void setFlag(String folder, long validity, long uid, String flag, boolean on) throws IOException {
+        select(folder, validity);
+        command("UID STORE " + uid + (on ? " +" : " -") + "FLAGS.SILENT (" + flag + ")", "フラグの変更");
+    }
+
+    /**
+     * Moves a message to the trash; inside the trash, removes it for good. Never
+     * issues a plain EXPUNGE, which would also remove other flagged messages.
+     */
+    public void delete(String folder, long validity, long uid) throws IOException {
+        Folder trash = Folder.find(folders(), Folder.TRASH);
+        if (trash == null) {
+            throw new IOException("ゴミ箱フォルダが見つからないため、削除しませんでした");
+        }
+        select(folder, validity);
+        if (!trash.name.equals(folder)) {
+            if (has("MOVE")) {
+                mailboxCommand("UID MOVE " + uid + " ", trash.name, "ゴミ箱への移動");
+                return;
+            }
+            mailboxCommand("UID COPY " + uid + " ", trash.name, "ゴミ箱へのコピー");
+        }
+        command("UID STORE " + uid + " +FLAGS.SILENT (\\Deleted)", "削除");
+        if (has("UIDPLUS")) {
+            command("UID EXPUNGE " + uid, "削除");
+        }
+    }
+
+    private void mailboxCommand(String prefix, String mailbox, String what) throws IOException {
+        String t = nextTag();
+        c.write(t + " " + prefix);
+        argument(mailbox);
+        c.writeLine("");
+        finish(t, what, new ArrayList<List<Object>>());
+    }
+
+    /** Stores an outgoing message (ASCII, CRLF line ends) as already read. */
+    public void append(String folder, String message) throws IOException {
+        byte[] data = message.getBytes("UTF-8");
+        String t = nextTag();
+        c.write(t + " APPEND ");
+        argument(folder);
+        c.writeLine(" (\\Seen) {" + data.length + "}");
+        String r = c.readLine();
+        while (r.startsWith("* ")) {
+            r = c.readLine();
+        }
+        if (!r.startsWith("+")) {
+            throw new IOException("保存に失敗: " + r);
+        }
+        c.write(message);
+        c.writeLine("");
+        finish(t, "保存", new ArrayList<List<Object>>());
     }
 
     private static final class Part {
@@ -144,8 +312,12 @@ public class ImapClient {
     }
 
     public Message read(long uid) throws IOException {
-        select();
-        List<List<Object>> rs = command("UID FETCH " + uid + " (BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS "
+        return read("INBOX", 0, uid);
+    }
+
+    public Message read(String folder, long validity, long uid) throws IOException {
+        select(folder, validity);
+        List<List<Object>> rs = command("UID FETCH " + uid + " (FLAGS BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS "
                 + "(SUBJECT FROM TO CC DATE REPLY-TO MESSAGE-ID REFERENCES)])", "メールの取得");
         Message m = new Message();
         m.uid = uid;
@@ -156,6 +328,8 @@ public class ImapClient {
                 continue;
             }
             structure = (List<?>) value(items, "BODYSTRUCTURE");
+            Object flags = value(items, "FLAGS");
+            m.flagged = flags != null && flags.toString().toLowerCase(Locale.US).indexOf("\\flagged") >= 0;
             Map<String, byte[]> h = Mime.headers(bytes(value(items, "BODY[HEADER")));
             m.subject = Mime.decodeHeader(h.get("subject"));
             m.from = Mime.decodeHeader(h.get("from"));
