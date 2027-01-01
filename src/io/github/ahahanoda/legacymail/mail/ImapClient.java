@@ -1,0 +1,508 @@
+package io.github.ahahanoda.legacymail.mail;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.GregorianCalendar;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TimeZone;
+
+import io.github.ahahanoda.legacymail.net.Connection;
+import io.github.ahahanoda.legacymail.net.Log;
+import io.github.ahahanoda.legacymail.net.Trust;
+
+/** Minimal IMAP4rev1 client: just enough to list and read one mailbox. */
+public class ImapClient {
+    private static final int MAX_LITERAL = 96 * 1024;
+    static final int MAX_BODY = 48 * 1024;
+
+    private final Connection c;
+    private int tag;
+    private int exists;
+
+    public ImapClient(Connection c) {
+        this.c = c;
+    }
+
+    public void connect(Account a, Trust trust, Log log) throws IOException {
+        c.open(a.imapHost, a.imapPort, log);
+        c.startTls(a.imapHost, a.imapPort, trust, log);
+        String greeting = c.readLine();
+        log.line("S: " + greeting);
+        if (!greeting.startsWith("* OK")) {
+            throw new IOException("IMAPサーバーの応答が不正です: " + greeting);
+        }
+    }
+
+    public void login(String user, String password, Log log) throws IOException {
+        log.line("C: LOGIN " + user + " ****");
+        String t = nextTag();
+        c.write(t + " LOGIN ");
+        argument(user);
+        c.write(" ");
+        argument(password);
+        c.writeLine("");
+        finish(t, "ログイン", new ArrayList<List<Object>>());
+        log.line("IMAPログイン成功");
+    }
+
+    private void argument(String s) throws IOException {
+        boolean plain = true;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch < 0x20 || ch >= 0x7f) {
+                plain = false;
+            }
+        }
+        if (plain) {
+            c.write("\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"");
+        } else {
+            byte[] b = s.getBytes("UTF-8");
+            c.writeLine("{" + b.length + "}");
+            String r = c.readLine();
+            if (!r.startsWith("+")) {
+                throw new IOException("ログイン失敗: " + r);
+            }
+            c.write(s);
+        }
+    }
+
+    private String nextTag() {
+        return "a" + (++tag);
+    }
+
+    private List<List<Object>> command(String cmd, String what) throws IOException {
+        String t = nextTag();
+        c.writeLine(t + " " + cmd);
+        List<List<Object>> untagged = new ArrayList<List<Object>>();
+        finish(t, what, untagged);
+        return untagged;
+    }
+
+    private void finish(String t, String what, List<List<Object>> untagged) throws IOException {
+        while (true) {
+            List<Object> r = new Reader(c.readLineBytes()).response();
+            if (r.size() >= 2 && "*".equals(r.get(0))) {
+                if (r.size() >= 3 && "EXISTS".equalsIgnoreCase(str(r.get(2)))) {
+                    exists = (int) number(r.get(1));
+                }
+                untagged.add(r);
+            } else if (r.size() >= 2 && t.equals(r.get(0))) {
+                if (!"OK".equalsIgnoreCase(str(r.get(1)))) {
+                    throw new IOException(what + "に失敗: " + (r.size() > 2 ? str(r.get(2)) : str(r.get(1))));
+                }
+                return;
+            }
+        }
+    }
+
+    public int select() throws IOException {
+        exists = 0;
+        command("SELECT INBOX", "受信トレイの選択");
+        return exists;
+    }
+
+    /** Newest first. */
+    public List<Message> list(int max) throws IOException {
+        List<Message> result = new ArrayList<Message>();
+        if (select() == 0) {
+            return result;
+        }
+        List<List<Object>> rs = command("FETCH " + Math.max(1, exists - max + 1) + ":" + exists
+                + " (UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE)])", "一覧の取得");
+        for (List<Object> r : rs) {
+            List<?> items = fetchItems(r);
+            if (items == null) {
+                continue;
+            }
+            Message m = new Message();
+            m.uid = number(value(items, "UID"));
+            Object flags = value(items, "FLAGS");
+            m.seen = flags != null && flags.toString().toLowerCase(Locale.US).indexOf("\\seen") >= 0;
+            m.date = internalDate(str(value(items, "INTERNALDATE")));
+            Map<String, byte[]> h = Mime.headers(bytes(value(items, "BODY[HEADER")));
+            m.subject = Mime.decodeHeader(h.get("subject"));
+            m.from = Mime.decodeHeader(h.get("from"));
+            if (m.uid > 0) {
+                result.add(m);
+            }
+        }
+        Collections.reverse(result);
+        return result;
+    }
+
+    private static final class Part {
+        String section;
+        String type;
+        String charset;
+        String encoding;
+    }
+
+    public Message read(long uid) throws IOException {
+        select();
+        List<List<Object>> rs = command("UID FETCH " + uid + " (BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS "
+                + "(SUBJECT FROM TO CC DATE REPLY-TO MESSAGE-ID REFERENCES)])", "メールの取得");
+        Message m = new Message();
+        m.uid = uid;
+        List<?> structure = null;
+        for (List<Object> r : rs) {
+            List<?> items = fetchItems(r);
+            if (items == null || !(value(items, "BODYSTRUCTURE") instanceof List<?>)) {
+                continue;
+            }
+            structure = (List<?>) value(items, "BODYSTRUCTURE");
+            Map<String, byte[]> h = Mime.headers(bytes(value(items, "BODY[HEADER")));
+            m.subject = Mime.decodeHeader(h.get("subject"));
+            m.from = Mime.decodeHeader(h.get("from"));
+            m.to = Mime.decodeHeader(h.get("to"));
+            m.cc = Mime.decodeHeader(h.get("cc"));
+            m.replyTo = Mime.decodeHeader(h.get("reply-to"));
+            m.messageId = Mime.decodeHeader(h.get("message-id"));
+            m.references = Mime.decodeHeader(h.get("references"));
+            m.dateText = Mime.decodeHeader(h.get("date"));
+        }
+        if (structure == null) {
+            throw new IOException("メールが見つかりません (削除された可能性があります)");
+        }
+        List<Part> text = new ArrayList<Part>();
+        walk(structure, "", m, text, 0);
+        Part best = null;
+        for (Part p : text) {
+            if (best == null || (best.type.equals("html") && p.type.equals("plain"))) {
+                best = p;
+            }
+        }
+        if (best == null) {
+            m.body = "(表示できるテキスト本文がありません)";
+            return m;
+        }
+        rs = command("UID FETCH " + uid + " (BODY[" + best.section + "]<0." + MAX_BODY + ">)", "本文の取得");
+        for (List<Object> r : rs) {
+            List<?> items = fetchItems(r);
+            Object v = items == null ? null : value(items, "BODY[" + best.section + "]");
+            if (v != null) {
+                byte[] raw = bytes(v);
+                String s = Charsets.decode(Mime.decodeTransfer(raw, best.encoding), best.charset);
+                if (best.type.equals("html")) {
+                    s = Mime.htmlToText(s);
+                }
+                if (raw.length >= MAX_BODY) {
+                    s += "\n\n(長いため以降を省略しました)";
+                }
+                m.body = s.replace("\r", "");
+            }
+        }
+        return m;
+    }
+
+    private static void walk(List<?> s, String section, Message m, List<Part> text, int depth) {
+        if (s.isEmpty() || depth > 12) {
+            return;
+        }
+        if (s.get(0) instanceof List<?>) { // multipart
+            for (int i = 0; i < s.size() && s.get(i) instanceof List<?>; i++) {
+                String sub = section.length() == 0 ? "" + (i + 1) : section + "." + (i + 1);
+                walk((List<?>) s.get(i), sub, m, text, depth + 1);
+            }
+            return;
+        }
+        if (s.size() < 7) {
+            return;
+        }
+        String type = str(s.get(0)).toLowerCase(Locale.US);
+        String sub = str(s.get(1)).toLowerCase(Locale.US);
+        int dsp = type.equals("text") ? 9 : type.equals("message") && sub.equals("rfc822") ? 11 : 8;
+        String disposition = "";
+        String filename = null;
+        if (s.size() > dsp && s.get(dsp) instanceof List<?>) {
+            List<?> d = (List<?>) s.get(dsp);
+            disposition = d.size() > 0 ? str(d.get(0)).toLowerCase(Locale.US) : "";
+            if (d.size() > 1) {
+                filename = parameter(d.get(1), "filename");
+            }
+        }
+        if (filename == null) {
+            filename = parameter(s.get(2), "name");
+        }
+        if (type.equals("text") && (sub.equals("plain") || sub.equals("html"))
+                && !disposition.equals("attachment")) {
+            Part p = new Part();
+            p.section = section.length() == 0 ? "1" : section;
+            p.type = sub;
+            p.charset = parameter(s.get(2), "charset");
+            p.encoding = str(s.get(5));
+            text.add(p);
+        } else {
+            long size = number(s.get(6));
+            if (str(s.get(5)).equalsIgnoreCase("base64")) {
+                size = size * 57 / 78; // 76 characters + CRLF carry 57 bytes
+            }
+            m.attachments.add((filename != null ? filename : type + "/" + sub) + " ("
+                    + (size >= 1048576 ? (size * 10 / 1048576) / 10.0 + " MB" : (size + 1023) / 1024 + " KB") + ")");
+        }
+    }
+
+    /** Handles plain, RFC 2047, and RFC 2231 (charset and continuation) parameters. */
+    static String parameter(Object list, String name) {
+        if (!(list instanceof List<?>)) {
+            return null;
+        }
+        List<?> l = (List<?>) list;
+        Object plain = null;
+        Object extended = null;
+        String[] parts = new String[20];
+        boolean[] encoded = new boolean[20];
+        for (int i = 0; i + 1 < l.size(); i += 2) {
+            String k = str(l.get(i)).toLowerCase(Locale.US);
+            if (k.equals(name)) {
+                plain = l.get(i + 1);
+            } else if (k.equals(name + "*")) {
+                extended = l.get(i + 1);
+            } else if (k.startsWith(name + "*")) {
+                String n = k.substring(name.length() + 1);
+                boolean enc = n.endsWith("*");
+                if (enc) {
+                    n = n.substring(0, n.length() - 1);
+                }
+                int idx = (int) number(n);
+                if (idx >= 0 && idx < parts.length) {
+                    parts[idx] = latin1(bytes(l.get(i + 1)));
+                    encoded[idx] = enc;
+                }
+            }
+        }
+        if (extended != null) {
+            parts[0] = latin1(bytes(extended));
+            encoded[0] = true;
+        }
+        if (parts[0] != null) {
+            String charset = null;
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            for (int i = 0; i < parts.length && parts[i] != null; i++) {
+                String v = parts[i];
+                if (i == 0 && encoded[0]) {
+                    int a = v.indexOf('\'');
+                    int b = v.indexOf('\'', a + 1);
+                    if (a >= 0 && b >= 0) {
+                        charset = v.substring(0, a);
+                        v = v.substring(b + 1);
+                    }
+                }
+                for (int j = 0; j < v.length(); j++) {
+                    char ch = v.charAt(j);
+                    if (encoded[i] && ch == '%' && j + 2 < v.length()) {
+                        int hi = Character.digit(v.charAt(j + 1), 16);
+                        int lo = Character.digit(v.charAt(j + 2), 16);
+                        if (hi >= 0 && lo >= 0) {
+                            out.write(hi * 16 + lo);
+                            j += 2;
+                            continue;
+                        }
+                    }
+                    out.write(ch);
+                }
+            }
+            return Charsets.decode(out.toByteArray(), charset);
+        }
+        return plain == null ? null : Mime.decodeHeader(bytes(plain));
+    }
+
+    public void logout() {
+        try {
+            c.writeLine(nextTag() + " LOGOUT");
+        } catch (IOException ignored) {
+        }
+        c.close();
+    }
+
+    private static List<?> fetchItems(List<Object> r) {
+        if (r.size() >= 4 && "FETCH".equalsIgnoreCase(str(r.get(2))) && r.get(3) instanceof List<?>) {
+            return (List<?>) r.get(3);
+        }
+        return null;
+    }
+
+    /** Finds the value following a key; keys may carry a [section] suffix. */
+    private static Object value(List<?> items, String key) {
+        for (int i = 0; i + 1 < items.size(); i += 2) {
+            String k = str(items.get(i)).toUpperCase(Locale.US);
+            if (k.equals(key) || (key.startsWith("BODY[") && k.startsWith(key))) {
+                return items.get(i + 1);
+            }
+        }
+        return null;
+    }
+
+    private static String latin1(byte[] b) {
+        char[] c = new char[b.length];
+        for (int i = 0; i < b.length; i++) {
+            c[i] = (char) (b[i] & 0xff);
+        }
+        return new String(c);
+    }
+
+    static String str(Object o) {
+        if (o instanceof byte[]) {
+            return Charsets.decode((byte[]) o, "utf-8");
+        }
+        return o == null ? "" : o.toString();
+    }
+
+    /** Strings are held as ISO-8859-1, literals as byte arrays. */
+    private static byte[] bytes(Object o) {
+        if (o instanceof byte[]) {
+            return (byte[]) o;
+        }
+        return o == null ? new byte[0] : Mime.ascii(o.toString());
+    }
+
+    private static long number(Object o) {
+        try {
+            return Long.parseLong(str(o).trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /** "17-Jul-1996 02:44:25 -0700" */
+    static long internalDate(String s) {
+        try {
+            String[] p = s.trim().split("[- :]+");
+            int sign = s.trim().charAt(s.trim().length() - 5) == '-' ? -1 : 1;
+            int zone = Integer.parseInt(s.trim().substring(s.trim().length() - 4));
+            int month = "JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(p[1]) / 3;
+            GregorianCalendar g = new GregorianCalendar(TimeZone.getTimeZone("UTC"), Locale.US);
+            g.clear();
+            g.set(Integer.parseInt(p[2]), month, Integer.parseInt(p[0]), Integer.parseInt(p[3]),
+                    Integer.parseInt(p[4]), Integer.parseInt(p[5]));
+            return g.getTimeInMillis() - sign * (zone / 100 * 60 + zone % 100) * 60000L;
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * Parses one server response into atoms and strings (String), literals
+     * (byte[]), lists and NIL (null).
+     */
+    private final class Reader {
+        private byte[] line;
+        private int pos;
+
+        Reader(byte[] line) {
+            this.line = line;
+        }
+
+        List<Object> response() throws IOException {
+            List<Object> r = new ArrayList<Object>();
+            while (pos < line.length) {
+                // Free text after a status word may contain unbalanced quotes.
+                if (r.size() == 2 && isStatus(r.get(1))) {
+                    r.add(Charsets.decode(rest(), "utf-8"));
+                    break;
+                }
+                if (line[pos] == ' ') {
+                    pos++;
+                    continue;
+                }
+                r.add(token(0));
+            }
+            return r;
+        }
+
+        private boolean isStatus(Object o) {
+            String s = str(o).toUpperCase(Locale.US);
+            return s.equals("OK") || s.equals("NO") || s.equals("BAD") || s.equals("BYE") || s.equals("PREAUTH");
+        }
+
+        private byte[] rest() {
+            byte[] b = new byte[line.length - pos];
+            System.arraycopy(line, pos, b, 0, b.length);
+            pos = line.length;
+            return b;
+        }
+
+        private Object token(int depth) throws IOException {
+            if (depth > 40) {
+                throw new IOException("応答の入れ子が深すぎます");
+            }
+            int ch = line[pos];
+            if (ch == '(') {
+                pos++;
+                List<Object> list = new ArrayList<Object>();
+                while (pos < line.length) {
+                    if (line[pos] == ')') {
+                        pos++;
+                        break;
+                    }
+                    if (line[pos] == ' ') {
+                        pos++;
+                        continue;
+                    }
+                    list.add(token(depth + 1));
+                }
+                return list;
+            }
+            if (ch == '"') {
+                StringBuilder sb = new StringBuilder();
+                for (pos++; pos < line.length && line[pos] != '"'; pos++) {
+                    if (line[pos] == '\\' && pos + 1 < line.length) {
+                        pos++;
+                    }
+                    sb.append((char) (line[pos] & 0xff));
+                }
+                pos++;
+                return sb.toString();
+            }
+            if (ch == '{') {
+                return literal();
+            }
+            StringBuilder sb = new StringBuilder();
+            int bracket = 0;
+            while (pos < line.length) {
+                char x = (char) (line[pos] & 0xff);
+                if (bracket == 0 && (x == ' ' || x == '(' || x == ')')) {
+                    break;
+                }
+                if (x == '[') {
+                    bracket++;
+                } else if (x == ']') {
+                    bracket--;
+                }
+                sb.append(x);
+                pos++;
+            }
+            if (sb.length() == 0) { // stray ')' must not loop forever
+                pos++;
+            }
+            String s = sb.toString();
+            return s.equalsIgnoreCase("NIL") ? null : s;
+        }
+
+        private byte[] literal() throws IOException {
+            int end = pos + 1;
+            long n = 0;
+            while (end < line.length && line[end] >= '0' && line[end] <= '9') {
+                n = n * 10 + line[end++] - '0';
+                if (n > 100000000L) {
+                    throw new IOException("リテラルが大きすぎます");
+                }
+            }
+            ByteArrayOutputStream bos = new ByteArrayOutputStream((int) Math.min(n, MAX_LITERAL));
+            byte[] buf = new byte[4096];
+            long left = n;
+            while (left > 0) {
+                int got = c.read(buf, (int) Math.min(buf.length, left));
+                int keep = Math.min(got, MAX_LITERAL - bos.size());
+                bos.write(buf, 0, keep);
+                left -= got;
+            }
+            line = c.readLineBytes();
+            pos = 0;
+            return bos.toByteArray();
+        }
+    }
+}

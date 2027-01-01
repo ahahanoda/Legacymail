@@ -1,0 +1,1 @@
+rule org.bouncycastle.** ahahanoda.bc.@1

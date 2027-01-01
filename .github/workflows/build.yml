@@ -1,0 +1,99 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-3" "platforms;android-4" "build-tools;30.0.3" > /dev/null
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      # Updating an installed APK requires the same key every time.
+      - name: Restore debug keystore
+        uses: actions/cache@v4
+        with:
+          path: keystore
+          key: debug-keystore-v1
+
+      - name: Build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export KEYSTORE="$RUNNER_TEMP/release.keystore"
+          fi
+          ./build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legacymail-apk
+          path: |
+            out/legacymail.apk
+            out/api3-unresolved.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selftest-apks
+          path: |
+            out/legacymail.apk
+            build/selftest.apk
+
+      - name: Protocol tests
+        run: |
+          mkdir -p build/host
+          CP=libs/bcprov.jar:libs/bctls.jar:libs/bcutil.jar
+          "$JAVA_HOME/bin/javac" -encoding UTF-8 -cp $CP -d build/host \
+            $(find src/io/github/ahahanoda/legacymail/net src/io/github/ahahanoda/legacymail/mail -name '*.java') test/HostTests.java
+          "$JAVA_HOME/bin/java" -cp $CP:build/host HostTests offline
+
+      # Depends on third party servers, so a failure here does not hide the APK.
+      - name: Live TLS tests
+        run: timeout 300 "$JAVA_HOME/bin/java" -cp libs/bcprov.jar:libs/bctls.jar:libs/bcutil.jar:build/host HostTests online
+
+  android15-emulator:
+    needs: apk
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: selftest-apks
+          path: apks
+
+      - name: Android 1.5 system image and classic ARM emulator
+        run: |
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SM" --licenses > /dev/null || true
+          "$SM" "platforms;android-3" "platform-tools" > /dev/null
+          curl -fsSL --retry 3 -o tools.zip https://dl.google.com/android/repository/tools_r25.2.5-linux.zip
+          unzip -q tools.zip -d "$RUNNER_TEMP/oldsdk"
+          find "$ANDROID_HOME/platforms/android-3" -maxdepth 3 | head -40
+
+      - name: Run the self test on Android 1.5
+        run: |
+          .github/emulator-test.sh 2>&1
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-results
+          path: results
