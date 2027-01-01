@@ -122,11 +122,17 @@ public class SelfTest extends Instrumentation {
             shot(account, "account");
             account.finish();
 
-            // With no account stored the inbox opens the settings on top of itself.
+            // An unresolvable server: the inbox draws without logging in anywhere.
+            getTargetContext().getSharedPreferences("account", 0).edit().putString("email", "a@example.invalid")
+                    .putString("password", "x").putString("imapHost", "imap.invalid").commit();
             final InboxActivity inbox = (InboxActivity) open(InboxActivity.class, null);
             final List<Message> list = new ArrayList<Message>();
             list.add(sample("\u4f1a\u8b70\u306e\u304a\u77e5\u3089\u305b", "\u5c71\u7530 \u592a\u90ce <taro@example.com>", false));
             list.add(sample("Weekly report with a rather long subject line", "Alice <alice@example.com>", true));
+            try {
+                Thread.sleep(5000); // let the expected lookup failure happen first
+            } catch (InterruptedException ignored) {
+            }
             runOnMainSync(new Runnable() {
                 public void run() {
                     inbox.show(list);
@@ -154,6 +160,7 @@ public class SelfTest extends Instrumentation {
                     new Intent().putExtra("to", "taro@example.com").putExtra("subject", "Re: test"));
             shot(compose, "compose");
             compose.finish();
+            getTargetContext().getSharedPreferences("account", 0).edit().clear().commit();
             result("screens", null);
         } catch (Throwable t) {
             result("screens", t);

@@ -91,6 +91,10 @@ public class Connection {
     }
 
     public void write(String s) throws IOException {
+        if (out == null) {
+            // logout/quit after a failed connect must not mask the real error.
+            throw new IOException("未接続です");
+        }
         out.write(s.getBytes("UTF-8"));
     }
 

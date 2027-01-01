@@ -17,7 +17,9 @@ import io.github.ahahanoda.legacymail.net.Trust;
 /** Minimal IMAP4rev1 client: just enough to list and read one mailbox. */
 public class ImapClient {
     private static final int MAX_LITERAL = 96 * 1024;
-    static final int MAX_BODY = 48 * 1024;
+    private static final int MAX_BODY = 48 * 1024;
+    /** HTML is mostly markup, so more of it is needed to get the same text. */
+    private static final int MAX_HTML = MAX_LITERAL;
 
     private final Connection c;
     private int tag;
@@ -179,7 +181,8 @@ public class ImapClient {
             m.body = "(表示できるテキスト本文がありません)";
             return m;
         }
-        rs = command("UID FETCH " + uid + " (BODY[" + best.section + "]<0." + MAX_BODY + ">)", "本文の取得");
+        int limit = best.type.equals("html") ? MAX_HTML : MAX_BODY;
+        rs = command("UID FETCH " + uid + " (BODY[" + best.section + "]<0." + limit + ">)", "本文の取得");
         for (List<Object> r : rs) {
             List<?> items = fetchItems(r);
             Object v = items == null ? null : value(items, "BODY[" + best.section + "]");
@@ -189,7 +192,7 @@ public class ImapClient {
                 if (best.type.equals("html")) {
                     s = Mime.htmlToText(s);
                 }
-                if (raw.length >= MAX_BODY) {
+                if (raw.length >= limit) {
                     s += "\n\n(長いため以降を省略しました)";
                 }
                 m.body = s.replace("\r", "");

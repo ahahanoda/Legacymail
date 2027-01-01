@@ -126,6 +126,9 @@ public class HostTests {
         List<Message> list = new ImapClient(new Connection(new ByteArrayInputStream(b(script)), sent)).list(20);
         check("imap date", 1798772400000L, list.get(0).date);
         check("imap unseen", false, list.get(0).seen);
+        new ImapClient(new Connection()).logout();
+        new SmtpClient(new Connection()).quit();
+        check("logout without connection", true, true);
     }
 
     static void smtp() throws Exception {
