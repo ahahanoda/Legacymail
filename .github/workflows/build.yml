@@ -74,6 +74,8 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: selftest-apks
@@ -86,7 +88,7 @@ jobs:
           "$SM" "platforms;android-3" "platform-tools" > /dev/null
           curl -fsSL --retry 3 -o tools.zip https://dl.google.com/android/repository/tools_r25.2.5-linux.zip
           unzip -q tools.zip -d "$RUNNER_TEMP/oldsdk"
-          find "$ANDROID_HOME/platforms/android-3" -maxdepth 3 | head -40
+          find "$ANDROID_HOME/platforms/android-3" -name "*.img" -o -name "kernel*"
 
       - name: Run the self test on Android 1.5
         run: |
