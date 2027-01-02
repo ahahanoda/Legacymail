@@ -155,7 +155,7 @@ public class ServerTests {
         List<Message> inbox = c.list("INBOX", 20);
         validity = c.uidValidity();
         long page = inbox.get(0).uid;
-        check("no html unless asked", null, c.read("INBOX", validity, page).html);
+        check("no html unless asked", true, c.read("INBOX", validity, page).html == null);
         Message html = c.read("INBOX", validity, page, true, false);
         check("html source", true, html.html != null && html.html.contains("<h1>Big</h1>") && html.hasHtml);
 
