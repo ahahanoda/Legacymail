@@ -90,6 +90,8 @@ public class ServerTests {
         List<Message> list = c.list("INBOX", 20);
         check("list", "[third][\u4f1a\u8b70][first]", subjects(list));
         long validity = c.uidValidity();
+        check("uid validity is read", true, validity > 0);
+        check("uid next is read", true, c.uidNext() > list.get(0).uid);
         check("page", "[third][\u4f1a\u8b70]", subjects(c.list("INBOX", 2)));
 
         Message m = c.read("INBOX", validity, list.get(0).uid);

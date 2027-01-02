@@ -145,7 +145,7 @@ public class ImapClient {
         finish(t, L.t("Opening folder", "フォルダの選択"), untagged);
         for (List<Object> r : untagged) {
             if (r.size() > 2 && "OK".equalsIgnoreCase(str(r.get(1)))) {
-                String text = str(r.get(2));
+                String text = str(r.get(2)).trim(); // keeps the space after OK
                 if (text.toUpperCase(Locale.US).startsWith("[UIDVALIDITY ") && text.indexOf(']') > 0) {
                     uidValidity = number(text.substring(13, text.indexOf(']')));
                 } else if (text.toUpperCase(Locale.US).startsWith("[UIDNEXT ") && text.indexOf(']') > 0) {
