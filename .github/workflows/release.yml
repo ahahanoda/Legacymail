@@ -1,0 +1,43 @@
+# Builds with your own signing key and creates a DRAFT release to review.
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-3" "platforms;android-4" "build-tools;30.0.3" > /dev/null
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: Build and create the draft
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Add the KEYSTORE_BASE64, KEYSTORE_PASSWORD and KEY_ALIAS secrets first" >&2
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          KEYSTORE="$RUNNER_TEMP/release.keystore" ./build.sh
+          version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)
+          (cd out && sha256sum legacymail.apk > legacymail.apk.sha256)
+          gh release create "v$version" out/legacymail.apk out/legacymail.apk.sha256 \
+            --draft --target "$GITHUB_SHA" --title "Legacymail $version" --generate-notes

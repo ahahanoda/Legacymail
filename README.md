@@ -1,47 +1,47 @@
 # Legacymail
 
-Android 1.5 (API 3) 以降で動く、TLS 1.2対応の軽量テキストメールクライアントです。
+A small mail client for **Android 1.5 (API 3) and later** that speaks **TLS 1.2**, so it can still reach
+Gmail and other current mail servers. English and Japanese. [日本語の説明](README.ja.md)
 
-## APKの入手
-GitHubの **Actions** タブ → 最新の `build` → **Artifacts** の `legacymail-apk` をダウンロードして展開し、
-`legacymail.apk` を端末にインストールします (端末側で「提供元不明のアプリ」を許可)。
+## Install
+Download `legacymail.apk` from **Releases**, or from the latest `build` run in the **Actions** tab
+(artifact `legacymail-apk`), and allow installation from unknown sources.
 
-## 設定
-- **Gmail**: 2段階認証を有効にして[アプリパスワード](https://myaccount.google.com/apppasswords)を作り、それを入力します。
-- **Yahoo! JAPAN**: Web版の設定でIMAPアクセスを有効にします。ユーザー名はYahoo! JAPAN IDです。
-- 端末の**日付と時刻**がずれていると証明書の検証に失敗します。
-- 接続テストはハンドシェイクと認証のログを画面下部に表示します。
+## Set up
+- **Gmail**: turn on 2-step verification, create an
+  [app password](https://myaccount.google.com/apppasswords) and enter that.
+- **Other providers**: choose a preset, or enter any IMAP (SSL) and SMTP (SSL or STARTTLS) server.
+  OAuth sign-in is not supported, so providers that require it will not work.
+- Set the device's **date and time** correctly, or certificate checks fail.
 
-## できること
-- 複数アカウントの登録と切り替え、ログアウト
-- フォルダ切り替え、検索、さらに読み込む、前後のメールへ移動
-- 削除 (ゴミ箱へ移動)、未読に戻す、スター。一覧の長押しでも操作できます
-- 返信、全員に返信、転送、Cc/Bcc、署名、下書き (アカウントごとに1件)、宛先の入力補完
-- `mailto:` リンクや他アプリの「共有」から作成画面を開く
+## Features
+- Several accounts, folders, search, move, archive, report spam, bulk actions, mark all read, empty Trash
+- Reply, reply all, forward (with attachments), Cc/Bcc, signature, drafts, address completion
+- Send attachments (10 MB in total), save received ones to `Legacymail/` on the SD card
+- `mailto:` links and "share" from other apps
 
-## キー操作
-| 画面 | 操作 |
-|---|---|
-| 受信トレイ | Menu+R 更新 / C 作成 / F フォルダ / S 検索 / A 設定、検索キー、Deleteキーで削除 |
-| 閲覧 | Menu+R 返信 / A 全員に返信 / F 転送 / D 削除 / U 未読 / S スター |
-| 作成 | Alt+Enter 送信、Menu+S 送信 / B Cc・Bcc / D 下書き保存 |
+### Off by default (Settings)
+These cost memory, battery or data: HTML view, web images, new mail notification (every 15, 30 or
+60 minutes, with optional sound and vibration), large text, 50 messages per page, confirm before sending.
 
-## 仕組み
-- TLS: Bouncy Castle の低レベルAPI (TLS 1.2、SNI)。Android内蔵の `org.bouncycastle` と衝突しないよう
-  jarjarで `ahahanoda.bc` に移し、ProGuardで未使用コードを削除しています。
-- 証明書: `assets/certs/` のルート証明書で独自に検証します (端末の証明書ストアは使いません)。
-- IMAP/SMTP/MIMEは自前実装。添付ファイルはダウンロードせず、本文は先頭48KBまで取得します。
+## Privacy and security
+- The app connects only to the mail servers you enter. No analytics, ads or third party services.
+  If you turn on web images, the senders' image servers are contacted when you open HTML mail.
+- HTML mail is shown with JavaScript and file access disabled.
+- Certificates are checked against the roots bundled in `assets/certs/`, plus ones you add yourself.
+- **Passwords are stored unencrypted** in the app's private storage. Anyone with root access to the device
+  can read them. Use an app password, and revoke it if you lose the device.
+- Old Android versions no longer get security fixes. Think about which account you use on them.
 
-## 制限
-- 新着通知、添付ファイルの保存・送信はありません。転送で添付は送られません。
-- パスワードはアプリ専用領域に平文で保存します。root化端末などでは読み取られる可能性があるため、
-  アプリパスワードを使い、不要になったら無効化してください。
+## Not included
+Combined inbox, phone contacts, inline images inside HTML mail, OAuth, push (IMAP IDLE).
 
-## テスト
-CIで、Dovecotを使った通しテストとAndroid 1.5エミュレータでの自己テストを実行します。
+## Building
+`build.sh` calls the SDK tools directly (aapt, javac, dx, apksigner), as current Gradle plugins do not
+support minSdk 3. CI runs protocol tests against Dovecot and a self test on an Android 1.5 emulator.
 
-## ビルド
-`build.sh` がSDKツール (aapt / javac / dx / apksigner) を直接使います。
-署名鍵を固定したい場合は、リポジトリのSecretsに `KEYSTORE_BASE64` `KEYSTORE_PASSWORD` `KEY_ALIAS` を登録してください。
-未登録の場合はデバッグ鍵を生成してActionsのキャッシュに保存します (キャッシュが消えると鍵が変わり、
-上書きインストールには一度アンインストールが必要になります)。
+To publish a release, add the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD` and `KEY_ALIAS`,
+then run the `release` workflow from the Actions tab. It creates a **draft** release to review.
+
+## Licenses
+Third party notices are in [assets/licenses.txt](assets/licenses.txt), also shown in the app under "About".
