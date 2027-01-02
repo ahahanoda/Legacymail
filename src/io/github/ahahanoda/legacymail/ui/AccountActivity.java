@@ -19,10 +19,11 @@ import io.github.ahahanoda.legacymail.R;
 import io.github.ahahanoda.legacymail.mail.Account;
 import io.github.ahahanoda.legacymail.mail.ImapClient;
 import io.github.ahahanoda.legacymail.mail.SmtpClient;
+import io.github.ahahanoda.legacymail.net.L;
 import io.github.ahahanoda.legacymail.net.Trust;
 
 public class AccountActivity extends Activity {
-    private static final String[] PRESETS = {"Gmail", "Yahoo! JAPAN", "Yahoo.com", "カスタム"};
+    private final String[] presets = {"Gmail", "Yahoo! JAPAN", "Yahoo.com", L.t("Custom", "カスタム")};
     private static final String[][] HOSTS = {
         {"imap.gmail.com", "smtp.gmail.com"},
         {"imap.mail.yahoo.co.jp", "smtp.mail.yahoo.co.jp"},
@@ -72,7 +73,7 @@ public class AccountActivity extends Activity {
         }
         Spinner spinner = (Spinner) findViewById(R.id.preset);
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item,
-                PRESETS);
+                presets);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(adapter);
         spinner.setSelection(preset);
@@ -97,6 +98,13 @@ public class AccountActivity extends Activity {
         check(R.id.starttls).setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 edit(R.id.smtp_port).setText(check(R.id.starttls).isChecked() ? "587" : "465");
+            }
+        });
+        check(R.id.skip_verify).setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (check(R.id.skip_verify).isChecked()) {
+                    warnUnsafe();
+                }
             }
         });
         findViewById(R.id.save).setOnClickListener(new View.OnClickListener() {
@@ -132,9 +140,22 @@ public class AccountActivity extends Activity {
                     files[i].delete();
                 }
                 Prefs.resetTrust();
-                toast("追加した証明書を削除しました");
+                toast(L.t("Added certificates removed", "追加した証明書を削除しました"));
             }
         });
+    }
+
+    private void warnUnsafe() {
+        new AlertDialog.Builder(this).setTitle(L.t("Unsafe", "危険な設定"))
+                .setMessage(L.t("Without certificate checks, anyone on the network can read your password and "
+                        + "mail. Only for testing.", "証明書を確認しないと、同じネットワーク上の第三者にパスワードや"
+                        + "メールを盗み見られる可能性があります。テスト以外では使わないでください。"))
+                .setCancelable(false)
+                .setPositiveButton(L.t("Turn off again", "やめる"), new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        check(R.id.skip_verify).setChecked(false);
+                    }
+                }).setNegativeButton(L.t("Use anyway", "それでも使う"), null).show();
     }
 
     private void toast(String s) {
@@ -166,7 +187,8 @@ public class AccountActivity extends Activity {
         a.smtpPort = port(text(R.id.smtp_port));
         a.smtpStartTls = check(R.id.starttls).isChecked();
         if (!a.isComplete() || a.imapPort == 0 || a.smtpPort == 0) {
-            toast("メールアドレス・パスワード・サーバー・ポートを入力してください");
+            toast(L.t("Enter email address, password, servers and ports",
+                    "メールアドレス・パスワード・サーバー・ポートを入力してください"));
             return false;
         }
         Prefs.save(this, a);
@@ -175,21 +197,23 @@ public class AccountActivity extends Activity {
     }
 
     private void confirmLogout() {
-        new AlertDialog.Builder(this).setTitle("ログアウト")
-                .setMessage("このアカウントの設定とパスワードを端末から削除します。サーバー上のメールは消えません。")
-                .setPositiveButton("ログアウト", new android.content.DialogInterface.OnClickListener() {
+        new AlertDialog.Builder(this).setTitle(L.t("Log out", "ログアウト"))
+                .setMessage(L.t("This removes the account settings and password from this device. "
+                        + "Mail on the server is not deleted.",
+                        "このアカウントの設定とパスワードを端末から削除します。サーバー上のメールは消えません。"))
+                .setPositiveButton(L.t("Log out", "ログアウト"), new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int which) {
                         Prefs.remove(AccountActivity.this, id);
                         finish();
                     }
-                }).setNegativeButton("キャンセル", null).show();
+                }).setNegativeButton(L.t("Cancel", "キャンセル"), null).show();
     }
 
     private void addCertificate() {
         File source = new File(text(R.id.cert_path));
         try {
             if (!source.isFile() || source.length() > 512 * 1024) {
-                throw new java.io.IOException("ファイルがないか大きすぎます");
+                throw new java.io.IOException(L.t("No such file, or it is too large", "ファイルがないか大きすぎます"));
             }
             InputStream check = new FileInputStream(source);
             try {
@@ -198,9 +222,9 @@ public class AccountActivity extends Activity {
                 check.close();
             }
             Prefs.addCustomCert(this, source);
-            toast("証明書を追加しました");
+            toast(L.t("Certificate added", "証明書を追加しました"));
         } catch (Exception e) {
-            new AlertDialog.Builder(this).setTitle("追加できません").setMessage(e.getMessage())
+            new AlertDialog.Builder(this).setTitle(L.t("Could not add it", "追加できません")).setMessage(e.getMessage())
                     .setPositiveButton("OK", null).show();
         }
     }
@@ -209,16 +233,16 @@ public class AccountActivity extends Activity {
         final Account a = Prefs.account(this, id);
         final TextView log = (TextView) findViewById(R.id.log);
         log.setText("");
-        new NetTask(this, "接続テスト中... (古い端末では時間がかかります)") {
+        new NetTask(this, L.t("Testing... (slow on old devices)", "接続テスト中... (古い端末では時間がかかります)")) {
             protected void work() throws Exception {
                 Trust trust = Prefs.trust(activity, a);
-                line("ルート証明書: " + trust.size() + "件");
+                line(L.t("Root certificates: ", "ルート証明書: ") + trust.size());
                 line("--- IMAP ---");
                 ImapClient imap = new ImapClient(newConnection());
                 try {
                     imap.connect(a, trust, this);
                     imap.login(a.login(), a.secret(), this);
-                    line("受信トレイ: " + imap.select() + "通");
+                    line(L.t("Messages in inbox: ", "受信トレイの通数: ") + imap.select());
                 } finally {
                     imap.logout();
                 }
@@ -239,12 +263,12 @@ public class AccountActivity extends Activity {
             }
 
             protected void succeeded() {
-                log.append("=== 成功 ===\n");
-                toast("接続テスト成功");
+                log.append(L.t("=== OK ===\n", "=== 成功 ===\n"));
+                toast(L.t("Connection test succeeded", "接続テスト成功"));
             }
 
             protected void failed(String error) {
-                log.append("=== 失敗 ===\n" + error + "\n");
+                log.append(L.t("=== FAILED ===\n", "=== 失敗 ===\n") + error + "\n");
                 super.failed(error);
             }
         }.execute();

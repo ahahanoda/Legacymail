@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
 import io.github.ahahanoda.legacymail.mail.Account;
+import io.github.ahahanoda.legacymail.mail.Attachment;
 import io.github.ahahanoda.legacymail.mail.Charsets;
 import io.github.ahahanoda.legacymail.mail.ImapClient;
 import io.github.ahahanoda.legacymail.mail.Message;
@@ -24,6 +25,7 @@ import io.github.ahahanoda.legacymail.net.Trust;
 import io.github.ahahanoda.legacymail.ui.AccountActivity;
 import io.github.ahahanoda.legacymail.ui.ComposeActivity;
 import io.github.ahahanoda.legacymail.ui.InboxActivity;
+import io.github.ahahanoda.legacymail.ui.SettingsActivity;
 import io.github.ahahanoda.legacymail.ui.ViewActivity;
 
 /** Runs on an emulator or device: real Dalvik, real charsets, real handshakes. */
@@ -148,7 +150,10 @@ public class SelfTest extends Instrumentation {
             m.to = "me@example.com";
             m.dateText = "Fri, 1 Jan 2027 12:00:00 +0900";
             m.body = "\u660e\u65e5\u306e\u4f1a\u8b70\u306f10\u6642\u304b\u3089\u3067\u3059\u3002\n\u3088\u308d\u3057\u304f\u304a\u9858\u3044\u3057\u307e\u3059\u3002";
-            m.attachments.add("agenda.pdf (120 KB)");
+            Attachment pdf = new Attachment();
+            pdf.name = "agenda.pdf";
+            pdf.size = 120 * 1024;
+            m.attachments.add(pdf);
             runOnMainSync(new Runnable() {
                 public void run() {
                     view.show(m);
@@ -156,12 +161,49 @@ public class SelfTest extends Instrumentation {
             });
             waitForIdleSync();
             shot(view, "view");
+            m.hasHtml = true;
+            m.html = "<h2 style=\"color:#26c\">HTML \u30e1\u30fc\u30eb</h2><script>bad()</script>"
+                    + "<table border=1><tr><td>\u8868</td><td>cell</td></tr></table>"
+                    + "<a href=\"http://example.invalid/\">link</a>";
+            runOnMainSync(new Runnable() {
+                public void run() {
+                    view.show(m);
+                }
+            });
+            pause(3000);
+            shot(view, "html");
+            m.html = null; // back to text releases the WebView
+            runOnMainSync(new Runnable() {
+                public void run() {
+                    view.show(m);
+                }
+            });
+            waitForIdleSync();
             view.finish();
+
+            Activity settings = open(SettingsActivity.class, null);
+            shot(settings, "settings");
+            settings.finish();
+            notification();
 
             Activity compose = open(ComposeActivity.class,
                     new Intent().putExtra("to", "taro@example.com").putExtra("subject", "Re: test"));
             shot(compose, "compose");
             compose.finish();
+
+            // Another application must not be able to make us attach private files.
+            final Activity hostile = open(ComposeActivity.class, new Intent()
+                    .setAction(Intent.ACTION_SEND).setType("*/*").putExtra(Intent.EXTRA_STREAM, android.net.Uri
+                            .parse("file:///data/data/io.github.ahahanoda.legacymail/shared_prefs/accounts.xml"))
+                    .putExtra("paths", new String[] {
+                        "/data/data/io.github.ahahanoda.legacymail/shared_prefs/accounts.xml"})
+                    .putExtra("names", new String[] {"a.xml"}).putExtra("types", new String[] {"text/xml"}));
+            String[] attached = getTargetContext().getDir("outbox", 0).list();
+            View list2 = hostile.findViewById(io.github.ahahanoda.legacymail.R.id.file_list);
+            if (list2.getVisibility() != View.GONE || (attached != null && attached.length > 0)) {
+                throw new AssertionError("private file was attached");
+            }
+            hostile.finish();
             android.content.SharedPreferences now = getTargetContext().getSharedPreferences("accounts", 0);
             String email = now.getString("a1.email", "");
             boolean oldLeft = getTargetContext().getSharedPreferences("account", 0).contains("email");
@@ -173,6 +215,35 @@ public class SelfTest extends Instrumentation {
         } catch (Throwable t) {
             result("screens", t);
         }
+    }
+
+    private void pause(int millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException ignored) {
+        }
+        waitForIdleSync();
+    }
+
+    /** Runs one background check (the server does not resolve) and posts a notification. */
+    private void notification() throws Exception {
+        android.content.SharedPreferences p = android.preference.PreferenceManager
+                .getDefaultSharedPreferences(getTargetContext());
+        if (p.getBoolean("notify", false) || p.getBoolean("html", false)) {
+            throw new AssertionError("optional features must start off");
+        }
+        p.edit().putBoolean("notify", true).commit();
+        getTargetContext().sendBroadcast(new Intent().setClassName(getTargetContext(),
+                "io.github.ahahanoda.legacymail.ui.AlarmReceiver"));
+        pause(8000);
+        java.lang.reflect.Method show = getTargetContext().getClassLoader()
+                .loadClass("io.github.ahahanoda.legacymail.ui.Notifier").getDeclaredMethod("show",
+                        android.content.Context.class, Integer.TYPE, String.class, String.class);
+        show.setAccessible(true);
+        show.invoke(null, getTargetContext(), Integer.valueOf(1), "title", "text");
+        p.edit().clear().commit();
+        ((android.app.NotificationManager) getTargetContext().getSystemService("notification")).cancel(1);
+        result("settings default off, background check, notification", null);
     }
 
     private static Message sample(String subject, String from, boolean seen) {

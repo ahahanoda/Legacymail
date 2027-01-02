@@ -14,6 +14,10 @@
                 android:layout_height="wrap_content" android:textSize="15sp" />
         </LinearLayout>
     </ScrollView>
+    <FrameLayout android:id="@+id/web_holder" android:layout_width="fill_parent"
+        android:layout_height="0dip" android:layout_weight="0" />
+    <Button android:id="@+id/attachments" android:layout_width="fill_parent"
+        android:layout_height="wrap_content" android:visibility="gone" />
     <LinearLayout android:id="@+id/buttons" android:layout_width="fill_parent"
         android:layout_height="wrap_content">
         <Button android:id="@+id/newer" android:layout_width="0dip" android:layout_height="wrap_content"

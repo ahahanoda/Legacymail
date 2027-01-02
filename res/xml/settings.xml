@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+    <PreferenceCategory android:title="@string/cat_reading">
+        <CheckBoxPreference android:key="html" android:defaultValue="false"
+            android:title="@string/pref_html" android:summary="@string/pref_html_summary" />
+        <CheckBoxPreference android:key="remoteImages" android:defaultValue="false"
+            android:title="@string/pref_images" android:summary="@string/pref_images_summary" />
+        <CheckBoxPreference android:key="largeText" android:defaultValue="false"
+            android:title="@string/pref_large" />
+        <CheckBoxPreference android:key="morePerPage" android:defaultValue="false"
+            android:title="@string/pref_more" android:summary="@string/pref_more_summary" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/cat_writing">
+        <CheckBoxPreference android:key="confirmSend" android:defaultValue="false"
+            android:title="@string/pref_confirm" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/cat_notify">
+        <CheckBoxPreference android:key="notify" android:defaultValue="false"
+            android:title="@string/pref_notify" android:summary="@string/pref_notify_summary" />
+        <ListPreference android:key="interval" android:defaultValue="30" android:dependency="notify"
+            android:title="@string/pref_interval" android:entries="@array/interval_names"
+            android:entryValues="@array/interval_values" />
+        <CheckBoxPreference android:key="sound" android:defaultValue="false" android:dependency="notify"
+            android:title="@string/pref_sound" />
+        <CheckBoxPreference android:key="vibrate" android:defaultValue="false" android:dependency="notify"
+            android:title="@string/pref_vibrate" />
+    </PreferenceCategory>
+</PreferenceScreen>

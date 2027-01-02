@@ -14,6 +14,7 @@ import android.content.SharedPreferences;
 import io.github.ahahanoda.legacymail.mail.Account;
 import io.github.ahahanoda.legacymail.mail.MailCache;
 import io.github.ahahanoda.legacymail.mail.Outgoing;
+import io.github.ahahanoda.legacymail.mail.Upload;
 import io.github.ahahanoda.legacymail.net.Tls;
 import io.github.ahahanoda.legacymail.net.Trust;
 
@@ -165,7 +166,13 @@ final class Prefs {
             }
         }
         e.commit();
+        Outgoing draft = draft(c, id);
         clearDraft(c, id);
+        for (int i = 0; draft != null && i < draft.files.size(); i++) {
+            draft.files.get(i).file.delete();
+        }
+        Notifier.cancel(c, id);
+        c.getSharedPreferences("notify", Context.MODE_PRIVATE).edit().remove("v" + id).remove("n" + id).commit();
         String[] files = c.fileList();
         for (int i = 0; i < files.length; i++) {
             if (files[i].startsWith("list-" + id + "-")) {
@@ -194,6 +201,14 @@ final class Prefs {
         o.body = p.getString(k + "body", "");
         o.inReplyTo = p.getString(k + "inReplyTo", "");
         o.references = p.getString(k + "references", "");
+        // One attachment per line: path, type, name, separated by tabs.
+        String[] lines = p.getString(k + "files", "").split("\n");
+        for (int i = 0; i < lines.length; i++) {
+            String[] f = lines[i].split("\t", 3);
+            if (f.length == 3 && new File(f[0]).isFile()) {
+                o.files.add(new Upload(new File(f[0]), f[2], f[1]));
+            }
+        }
         return o;
     }
 
@@ -207,7 +222,40 @@ final class Prefs {
         e.putString(k + "body", o.body);
         e.putString(k + "inReplyTo", o.inReplyTo);
         e.putString(k + "references", o.references);
+        StringBuilder files = new StringBuilder();
+        for (Upload u : o.files) {
+            files.append(u.file.getPath()).append('\t').append(u.type.replaceAll("[\t\r\n]", " ")).append('\t')
+                    .append(u.name.replaceAll("[\t\r\n]", " ")).append('\n');
+        }
+        e.putString(k + "files", files.toString());
+        Outgoing old = draft(c, id);
         e.commit();
+        // Copies the replaced draft had and the new one does not.
+        if (old != null) {
+            java.util.Set<String> kept = draftFiles(c);
+            for (Upload u : old.files) {
+                if (!kept.contains(u.file.getPath())) {
+                    u.file.delete();
+                }
+            }
+        }
+    }
+
+    /** Paths that some account's draft still needs. */
+    static java.util.Set<String> draftFiles(Context c) {
+        java.util.Set<String> result = new java.util.HashSet<String>();
+        for (Object value : c.getSharedPreferences("drafts", Context.MODE_PRIVATE).getAll().entrySet()) {
+            java.util.Map.Entry<?, ?> e = (java.util.Map.Entry<?, ?>) value;
+            if (e.getKey().toString().endsWith(".files")) {
+                for (String line : e.getValue().toString().split("\n")) {
+                    int tab = line.indexOf('\t');
+                    if (tab > 0) {
+                        result.add(line.substring(0, tab));
+                    }
+                }
+            }
+        }
+        return result;
     }
 
     static void clearDraft(Context c, int id) {

@@ -36,7 +36,24 @@ public class HostTests {
         return Mime.ascii(s);
     }
 
+    static void sanitizer() {
+        String[][] cases = {
+            {"a<script>alert(1)</script>b", "ab"},
+            {"a<SCRIPT type=x>x</ScRiPt >b", "ab"},
+            {"a<script>never closed", "a"},
+            {"a<iframe src=\"http://x\">in</iframe>b", "ab"},
+            {"<meta http-equiv=refresh content=\"0;url=http://x\">ok", "ok"},
+            {"<form action=\"x>y\"><input value=1>t</form>", "t"},
+            {"a<!-- <b> -->c", "ac"},
+            {"<p class=\"q\">1 < 2</p>", "<p class=\"q\">1 < 2</p>"},
+        };
+        for (String[] c : cases) {
+            check("sanitize " + c[0], c[1], io.github.ahahanoda.legacymail.mail.Mime.sanitizeHtml(c[0]));
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        sanitizer();
         if (args[0].equals("offline")) {
             offline();
         } else {
@@ -222,7 +239,7 @@ public class HostTests {
             return "ok";
         } catch (Exception e) {
             System.out.println("    " + e.getMessage());
-            return e.getMessage().startsWith("証明書エラー") ? "certificate rejected" : "error";
+            return e.getMessage().startsWith("Certificate error") ? "certificate rejected" : "error";
         } finally {
             c.close();
         }

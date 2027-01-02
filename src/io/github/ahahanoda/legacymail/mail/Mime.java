@@ -146,6 +146,73 @@ public final class Mime {
         return out.toString();
     }
 
+    /**
+     * Prepares a message's HTML for a WebView with scripts disabled: drops
+     * embedded content, forms and anything that loads or redirects by itself.
+     * Remote images are blocked separately, by the WebView.
+     */
+    public static String sanitizeHtml(String h) {
+        StringBuilder out = new StringBuilder(h.length());
+        int n = h.length();
+        for (int i = 0; i < n; i++) {
+            char c = h.charAt(i);
+            if (c != '<') {
+                out.append(c);
+                continue;
+            }
+            if (h.startsWith("<!--", i)) {
+                int e = h.indexOf("-->", i + 4);
+                i = e < 0 ? n : e + 2;
+                continue;
+            }
+            int p = i + 1;
+            boolean closing = p < n && h.charAt(p) == '/';
+            if (closing) {
+                p++;
+            }
+            int q = p;
+            while (q < n && Character.isLetterOrDigit(h.charAt(q))) {
+                q++;
+            }
+            String tag = h.substring(p, q).toLowerCase(Locale.US);
+            int end = tagEnd(h, q);
+            if (tag.equals("script") || tag.equals("iframe") || tag.equals("object") || tag.equals("applet")) {
+                if (!closing) {
+                    int k = end;
+                    while (k < n && !h.regionMatches(true, k, "</" + tag, 0, tag.length() + 2)) {
+                        k++;
+                    }
+                    end = k < n ? tagEnd(h, k + 2) : n;
+                }
+                i = end;
+            } else if (tag.equals("meta") || tag.equals("link") || tag.equals("base") || tag.equals("form")
+                    || tag.equals("input") || tag.equals("frame") || tag.equals("frameset") || tag.equals("embed")) {
+                i = end;
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString().replaceAll("(?i)@import", "");
+    }
+
+    /** Index of the '>' closing a tag, skipping quoted attribute values. */
+    private static int tagEnd(String h, int from) {
+        char quote = 0;
+        for (int i = from; i < h.length(); i++) {
+            char c = h.charAt(i);
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+            } else if ((c == '"' || c == '\'') && h.charAt(i - 1) == '=') {
+                quote = c;
+            } else if (c == '>') {
+                return i;
+            }
+        }
+        return h.length();
+    }
+
     public static String htmlToText(String h) {
         StringBuilder out = new StringBuilder(h.length() / 2);
         int n = h.length();

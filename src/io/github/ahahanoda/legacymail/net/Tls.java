@@ -119,7 +119,7 @@ public final class Tls {
 
             public void notifySelectedCipherSuite(int suite) {
                 super.notifySelectedCipherSuite(suite);
-                log.line("暗号スイート: 0x" + Integer.toHexString(suite));
+                log.line(L.t("Cipher suite: 0x", "暗号スイート: 0x") + Integer.toHexString(suite));
             }
 
             public void notifyHandshakeComplete() throws IOException {
@@ -153,7 +153,7 @@ public final class Tls {
             }
         };
         long start = System.currentTimeMillis();
-        log.line("TLS 1.2 ハンドシェイク開始 (SNI: " + host + ")");
+        log.line(L.t("TLS 1.2 handshake (SNI: ", "TLS 1.2 ハンドシェイク開始 (SNI: ") + host + ")");
         try {
             protocol.connect(client);
         } catch (IOException e) {
@@ -161,11 +161,11 @@ public final class Tls {
                 SESSIONS.remove(key);
             }
             if (certError[0] != null) {
-                throw new IOException("証明書エラー: " + certError[0]);
+                throw new IOException(L.t("Certificate error: ", "証明書エラー: ") + certError[0]);
             }
-            throw new IOException("TLSハンドシェイク失敗: " + e.getMessage());
+            throw new IOException(L.t("TLS handshake failed: ", "TLSハンドシェイク失敗: ") + e.getMessage());
         }
-        log.line("TLSハンドシェイク成功 (" + (System.currentTimeMillis() - start) + " ms)");
+        log.line(L.t("TLS handshake done (", "TLSハンドシェイク成功 (") + (System.currentTimeMillis() - start) + " ms)");
         return new Tls(protocol);
     }
 

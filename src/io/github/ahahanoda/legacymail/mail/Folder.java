@@ -1,5 +1,6 @@
 package io.github.ahahanoda.legacymail.mail;
 
+import io.github.ahahanoda.legacymail.net.L;
 import java.util.List;
 import java.util.Locale;
 
@@ -9,6 +10,7 @@ public class Folder {
     public static final String TRASH = "trash";
     public static final String DRAFTS = "drafts";
     public static final String JUNK = "junk";
+    public static final String ARCHIVE = "archive";
 
     /** As the server spells it; used in commands. */
     public final String name;
@@ -24,7 +26,7 @@ public class Folder {
         String decoded = decodeName(name);
         int cut = delimiter.length() == 0 ? -1 : decoded.lastIndexOf(delimiter);
         leaf = decoded.substring(cut + 1);
-        title = name.equalsIgnoreCase("INBOX") ? "受信トレイ" : decoded;
+        title = name.equalsIgnoreCase("INBOX") ? L.t("Inbox", "受信トレイ") : decoded;
     }
 
     public static Folder find(List<Folder> list, String special) {
@@ -43,6 +45,7 @@ public class Folder {
             {TRASH, "\\trash", "Trash", "Deleted Messages", "Deleted Items", "ゴミ箱", "ごみ箱"},
             {DRAFTS, "\\drafts", "Drafts", "Draft", "下書き"},
             {JUNK, "\\junk", "Junk", "Spam", "Bulk Mail", "迷惑メール"},
+            {ARCHIVE, "\\archive", "Archive", "アーカイブ"},
         };
         for (String[] k : known) {
             Folder found = null;
@@ -55,6 +58,13 @@ public class Folder {
                 for (Folder f : list) {
                     if (found == null && f.special == null
                             && f.leaf.toLowerCase(Locale.US).equals(k[i].toLowerCase(Locale.US))) {
+                        found = f;
+                    }
+                }
+            }
+            if (found == null && k[0].equals(ARCHIVE)) {
+                for (Folder f : list) {
+                    if (f.attributes.indexOf("\\all") >= 0) {
                         found = f;
                     }
                 }

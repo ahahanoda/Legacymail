@@ -6,6 +6,7 @@ import android.app.ProgressDialog;
 import android.content.DialogInterface;
 import android.os.AsyncTask;
 import io.github.ahahanoda.legacymail.net.Connection;
+import io.github.ahahanoda.legacymail.net.L;
 import io.github.ahahanoda.legacymail.net.Log;
 
 /** Background network operation with a cancellable progress dialog. */
@@ -25,9 +26,9 @@ abstract class NetTask extends AsyncTask<Void, String, String> implements Log {
 
     protected abstract void succeeded();
 
-    protected synchronized Connection newConnection() throws java.io.IOException {
+    synchronized Connection newConnection() throws java.io.IOException {
         if (aborted) {
-            throw new java.io.IOException("中止しました");
+            throw new java.io.IOException(L.t("Cancelled", "中止しました"));
         }
         current = new Connection();
         return current;
@@ -58,14 +59,15 @@ abstract class NetTask extends AsyncTask<Void, String, String> implements Log {
             work();
             return null;
         } catch (OutOfMemoryError e) {
-            return "メモリが不足しました";
+            return L.t("Out of memory", "メモリが不足しました");
         } catch (Throwable e) {
             // Includes linkage errors, which should be shown rather than crash.
             if (e instanceof java.net.UnknownHostException) {
-                return "サーバー名を解決できません (通信状態を確認してください): " + e.getMessage();
+                return L.t("Server name not found (check the connection): ",
+                        "サーバー名を解決できません (通信状態を確認してください): ") + e.getMessage();
             }
             if (e instanceof java.net.SocketTimeoutException) {
-                return "通信がタイムアウトしました";
+                return L.t("The connection timed out", "通信がタイムアウトしました");
             }
             return e.getMessage() != null ? e.getMessage() : e.toString();
         }
@@ -87,7 +89,7 @@ abstract class NetTask extends AsyncTask<Void, String, String> implements Log {
     }
 
     protected void failed(String error) {
-        new AlertDialog.Builder(activity).setTitle("エラー").setMessage(error)
+        new AlertDialog.Builder(activity).setTitle(L.t("Error", "エラー")).setMessage(error)
                 .setPositiveButton("OK", null).show();
     }
 }

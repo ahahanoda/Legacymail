@@ -10,6 +10,7 @@ import io.github.ahahanoda.legacymail.mail.ImapClient;
 import io.github.ahahanoda.legacymail.mail.Message;
 import io.github.ahahanoda.legacymail.mail.Outgoing;
 import io.github.ahahanoda.legacymail.mail.SmtpClient;
+import io.github.ahahanoda.legacymail.mail.Upload;
 import io.github.ahahanoda.legacymail.net.Connection;
 import io.github.ahahanoda.legacymail.net.Log;
 import io.github.ahahanoda.legacymail.net.Trust;
@@ -148,6 +149,84 @@ public class ServerTests {
         List<Message> out = c.list(sent.name, 20);
         check("sent copies", "[\u9001\u4fe1\u30c6\u30b9\u30c8 1][\u9001\u4fe1\u30c6\u30b9\u30c8 0]", subjects(out));
         check("sent body", ".\n\u672c\u6587", c.read(sent.name, c.uidValidity(), out.get(0).uid).body);
+
+        // ---- HTML on request only
+        c.append("INBOX", "Subject: page\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<h1>Big</h1>\r\n");
+        List<Message> inbox = c.list("INBOX", 20);
+        validity = c.uidValidity();
+        long page = inbox.get(0).uid;
+        check("no html unless asked", null, c.read("INBOX", validity, page).html);
+        Message html = c.read("INBOX", validity, page, true, false);
+        check("html source", true, html.html != null && html.html.contains("<h1>Big</h1>") && html.hasHtml);
+
+        // ---- attachments: larger than several download chunks, Japanese name
+        byte[] binary = new byte[200000];
+        new java.util.Random(1).nextBytes(binary);
+        File source = new File(dir, "source.bin");
+        Files.write(source.toPath(), binary);
+        String longName = "\u5831\u544a\u66f8 \u6700\u7d42\u7248 2027\u5e741\u6708\u306e\u307e\u3068\u3081.bin";
+        Outgoing files = new Outgoing();
+        files.to = "to@example.com";
+        files.subject = "files";
+        files.body = "see attached";
+        files.files.add(new Upload(source, longName, "application/octet-stream"));
+        files.files.add(new Upload(source, "plain.bin", "application/octet-stream"));
+        File built = new File(dir, "built.eml");
+        java.io.OutputStream out2 = new java.io.FileOutputStream(built);
+        SmtpClient.Envelope envelope = SmtpClient.build(account, files, out2);
+        out2.close();
+        account.smtpStartTls = false;
+        account.smtpPort = 10465;
+        SmtpClient s2 = new SmtpClient(new Connection());
+        s2.connect(account, trust, Log.NONE);
+        s2.login(account.login(), account.secret(), Log.NONE);
+        InputStream in2 = new FileInputStream(built);
+        s2.send(envelope, in2, Log.NONE);
+        in2.close();
+        s2.quit();
+        c.append("INBOX", built);
+        inbox = c.list("INBOX", 20);
+        long withFiles = inbox.get(0).uid;
+        c.setFlag("INBOX", validity, withFiles, "\\Seen", false);
+        Message got = c.read("INBOX", validity, withFiles);
+        check("body with attachments", "see attached", got.body.trim());
+        check("attachment count", 2, got.attachments.size());
+        check("attachment japanese name", longName, got.attachments.get(0).name);
+        for (int i = 0; i < 2; i++) {
+            java.io.ByteArrayOutputStream downloaded = new java.io.ByteArrayOutputStream();
+            c.download("INBOX", validity, withFiles, got.attachments.get(i), downloaded);
+            check("attachment " + i + " round trip", true,
+                    java.util.Arrays.equals(binary, downloaded.toByteArray()));
+        }
+        check("headers", true, c.headers("INBOX", validity, withFiles).contains("Subject: files"));
+
+        // ---- new mail, bulk changes, moving, emptying the trash
+        c.unreadSince(0, 0);
+        long baseline = c.uidNext();
+        check("nothing new", "", subjects(c.unreadSince(validity, baseline)));
+        c.append("INBOX", mail("arrived", "x"));
+        inbox = c.list("INBOX", 20);
+        long arrived = inbox.get(0).uid;
+        c.setFlag("INBOX", validity, arrived, "\\Seen", false);
+        check("new mail", "[arrived unread]", subjects(c.unreadSince(validity, baseline)));
+        check("new validity only sets a baseline", "", subjects(c.unreadSince(validity + 1, baseline)));
+
+        long[] two = {arrived, page};
+        c.setFlags("INBOX", validity, two, "\\Flagged", true);
+        check("bulk star", "[arrived unread star]", subjects(c.list("INBOX", 1)));
+        c.move("INBOX", validity, two, work.name);
+        check("moved", 2, c.list(work.name, 20).size());
+        check("moved away", false, subjects(c.list("INBOX", 20)).contains("arrived"));
+        c.markAllRead(work.name);
+        check("all read", false, subjects(c.list(work.name, 20)).contains("unread"));
+        long[] left = new long[2];
+        List<Message> there = c.list(work.name, 20);
+        left[0] = there.get(0).uid;
+        left[1] = there.get(1).uid;
+        c.delete(work.name, c.uidValidity(), left);
+        check("bulk delete goes to trash", 2, c.list("Trash", 20).size());
+        c.emptyTrash();
+        check("empty trash", 0, c.list("Trash", 20).size());
         c.logout();
 
         System.out.println("FAILURES: " + HostTests.failures);

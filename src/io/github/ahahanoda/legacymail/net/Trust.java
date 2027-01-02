@@ -69,7 +69,7 @@ public final class Trust {
         while ((n = in.read(buf)) > 0) {
             bos.write(buf, 0, n);
             if (bos.size() > 512 * 1024) {
-                throw new IOException("証明書ファイルが大きすぎます");
+                throw new IOException(L.t("Certificate file is too large", "証明書ファイルが大きすぎます"));
             }
         }
         byte[] data = bos.toByteArray();
@@ -100,7 +100,7 @@ public final class Trust {
         try {
             anchors.add(parse(der));
         } catch (RuntimeException e) {
-            throw new IOException("証明書を読み込めません: " + e.getMessage());
+            throw new IOException(L.t("Cannot read certificate: ", "証明書を読み込めません: ") + e.getMessage());
         }
     }
 
@@ -111,11 +111,11 @@ public final class Trust {
     /** @param chain DER certificates as sent by the server, leaf first. */
     public void verify(byte[][] chain, String host, Log log) throws CertificateException {
         if (skipVerification) {
-            log.line("警告: 証明書の検証をスキップしました");
+            log.line(L.t("WARNING: certificate verification skipped", "警告: 証明書の検証をスキップしました"));
             return;
         }
         if (chain.length == 0) {
-            throw new CertificateException("サーバーが証明書を送りませんでした");
+            throw new CertificateException(L.t("The server sent no certificate", "サーバーが証明書を送りませんでした"));
         }
         try {
             List<Certificate> sent = new ArrayList<Certificate>();
@@ -130,7 +130,7 @@ public final class Trust {
             checkServerAuth(leaf);
             checkHost(leaf, host);
             if (isAnchor(leaf)) {
-                log.line("  信頼: 登録済みのサーバー証明書と一致");
+                log.line(L.t("  trusted: matches a stored server certificate", "  信頼: 登録済みのサーバー証明書と一致"));
                 return;
             }
             List<Certificate> path = new ArrayList<Certificate>();
@@ -139,13 +139,13 @@ public final class Trust {
             String[] why = new String[] {null};
             if (!build(path, sent, now, budget, why)) {
                 throw new CertificateException(why[0] != null ? why[0]
-                        : "信頼できるルート証明書に到達できません (発行者: " + leaf.getIssuer() + ")");
+                        : L.t("No trusted root certificate (issuer: ", "信頼できるルート証明書に到達できません (発行者: ") + leaf.getIssuer() + ")");
             }
-            log.line("  信頼: " + path.get(path.size() - 1).getSubject());
+            log.line(L.t("  trusted: ", "  信頼: ") + path.get(path.size() - 1).getSubject());
         } catch (CertificateException e) {
             throw e;
         } catch (Exception e) {
-            throw new CertificateException("証明書の検証に失敗: " + e);
+            throw new CertificateException(L.t("Certificate verification failed: ", "証明書の検証に失敗: ") + e);
         }
     }
 
@@ -205,7 +205,7 @@ public final class Trust {
 
     private static void checkDates(Certificate c, Date now) throws CertificateException {
         if (now.before(c.getStartDate().getDate()) || now.after(c.getEndDate().getDate())) {
-            throw new CertificateException("証明書の有効期間外です (端末の日付と時刻も確認してください): "
+            throw new CertificateException(L.t("Certificate expired or not yet valid (check the device date and time): ", "証明書の有効期間外です (端末の日付と時刻も確認してください): ")
                     + c.getSubject());
         }
     }
@@ -228,7 +228,7 @@ public final class Trust {
                     || o.equals(Extension.nameConstraints) || o.equals(Extension.certificatePolicies)
                     || o.equals(Extension.policyConstraints) || o.equals(Extension.policyMappings)
                     || o.equals(Extension.inhibitAnyPolicy))) {
-                throw new CertificateException("未対応の必須拡張: " + o);
+                throw new CertificateException(L.t("Unsupported critical extension: ", "未対応の必須拡張: ") + o);
             }
         }
     }
@@ -241,7 +241,7 @@ public final class Trust {
         ExtendedKeyUsage eku = ExtendedKeyUsage.getInstance(e.getParsedValue());
         if (!eku.hasKeyPurposeId(KeyPurposeId.id_kp_serverAuth)
                 && !eku.hasKeyPurposeId(KeyPurposeId.anyExtendedKeyUsage)) {
-            throw new CertificateException("サーバー認証に使えない証明書です: " + c.getSubject());
+            throw new CertificateException(L.t("Certificate not valid for server authentication: ", "サーバー認証に使えない証明書です: ") + c.getSubject());
         }
     }
 
@@ -249,14 +249,14 @@ public final class Trust {
         Extension e = ext(ca, Extension.basicConstraints);
         BasicConstraints bc = e == null ? null : BasicConstraints.getInstance(e.getParsedValue());
         if (bc == null || !bc.isCA()) {
-            throw new CertificateException("CAではない証明書が発行者になっています: " + ca.getSubject());
+            throw new CertificateException(L.t("Issuer is not a CA: ", "CAではない証明書が発行者になっています: ") + ca.getSubject());
         }
         if (bc.getPathLenConstraint() != null && bc.getPathLenConstraint().intValue() < intermediatesBelow) {
-            throw new CertificateException("パス長の制限を超えています: " + ca.getSubject());
+            throw new CertificateException(L.t("Path length constraint exceeded: ", "パス長の制限を超えています: ") + ca.getSubject());
         }
         Extension ku = ext(ca, Extension.keyUsage);
         if (ku != null && !KeyUsage.getInstance(ku.getParsedValue()).hasUsages(KeyUsage.keyCertSign)) {
-            throw new CertificateException("証明書の署名に使えない鍵です: " + ca.getSubject());
+            throw new CertificateException(L.t("Key may not sign certificates: ", "証明書の署名に使えない鍵です: ") + ca.getSubject());
         }
     }
 
@@ -290,7 +290,7 @@ public final class Trust {
                 }
             }
         } catch (Exception e) {
-            throw new CertificateException("名前の制約に違反しています: " + e.getMessage());
+            throw new CertificateException(L.t("Name constraint violated: ", "名前の制約に違反しています: ") + e.getMessage());
         }
     }
 
@@ -359,7 +359,7 @@ public final class Trust {
                 return;
             }
         }
-        throw new CertificateException("証明書のホスト名が一致しません: " + host);
+        throw new CertificateException(L.t("Certificate does not match host name: ", "証明書のホスト名が一致しません: ") + host);
     }
 
     static boolean matches(String pattern, String host) {

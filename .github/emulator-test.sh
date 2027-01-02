@@ -56,10 +56,11 @@ sleep 60
 "$ADB" install apks/build/selftest.apk | tee -a results/install.txt
 timeout 900 "$ADB" shell am instrument -w \
     io.github.ahahanoda.legacymail.selftest/.SelfTest | tr -d '\r' | tee results/selftest.txt
-for n in account inbox view compose; do
+for n in account inbox view html settings compose; do
     "$ADB" pull /data/data/io.github.ahahanoda.legacymail/files/$n.png results/$n.png || true
 done
 sleep 3
+for f in results/*.png; do echo "PNG $f $(base64 -w0 $f)"; done # TEMP
 echo "--- log excerpts"
 grep -E "SelfTest|VerifyError|dalvikvm.*(Could not|Unable|VFY|rejecting)|AndroidRuntime" results/logcat.txt | head -150 || true
 kill $EMU_PID || true

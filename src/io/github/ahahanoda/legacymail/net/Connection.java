@@ -31,11 +31,11 @@ public class Connection {
     }
 
     public void open(String host, int port, Log log) throws IOException {
-        log.line("接続中: " + host + ":" + port);
+        log.line(L.t("Connecting: ", "接続中: ") + host + ":" + port);
         Socket s = new Socket();
         socket = s;
         if (aborted) {
-            throw new IOException("中止しました");
+            throw new IOException(L.t("Cancelled", "中止しました"));
         }
         s.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT);
         s.setSoTimeout(READ_TIMEOUT);
@@ -46,7 +46,7 @@ public class Connection {
     public void startTls(String host, int port, Trust trust, Log log) throws IOException {
         if (in.available() > 0) {
             // Plaintext injected before the handshake must never be trusted.
-            throw new IOException("TLS開始前に余分なデータを受信しました");
+            throw new IOException(L.t("Unexpected data before TLS started", "TLS開始前に余分なデータを受信しました"));
         }
         tls = Tls.handshake(socket.getInputStream(), socket.getOutputStream(), host, port, trust, log);
         in = new BufferedInputStream(tls.getInputStream(), 4096);
@@ -63,7 +63,7 @@ public class Connection {
         while (true) {
             int c = in.read();
             if (c < 0) {
-                throw new IOException("サーバーが接続を閉じました");
+                throw new IOException(L.t("The server closed the connection", "サーバーが接続を閉じました"));
             }
             if (c == '\n') {
                 break;
@@ -71,7 +71,7 @@ public class Connection {
             if (c != '\r') {
                 bos.write(c);
                 if (bos.size() > MAX_LINE) {
-                    throw new IOException("応答の行が長すぎます");
+                    throw new IOException(L.t("Response line too long", "応答の行が長すぎます"));
                 }
             }
         }
@@ -81,7 +81,7 @@ public class Connection {
     public int read(byte[] buf, int len) throws IOException {
         int n = in.read(buf, 0, len);
         if (n < 0) {
-            throw new IOException("サーバーが接続を閉じました");
+            throw new IOException(L.t("The server closed the connection", "サーバーが接続を閉じました"));
         }
         return n;
     }
@@ -93,9 +93,21 @@ public class Connection {
     public void write(String s) throws IOException {
         if (out == null) {
             // logout/quit after a failed connect must not mask the real error.
-            throw new IOException("未接続です");
+            throw new IOException(L.t("Not connected", "未接続です"));
         }
         out.write(s.getBytes("UTF-8"));
+    }
+
+    /** Copies a whole stream, for messages too large to hold in memory. */
+    public void write(InputStream data) throws IOException {
+        if (out == null) {
+            throw new IOException(L.t("Not connected", "未接続です"));
+        }
+        byte[] buf = new byte[4096];
+        int n;
+        while ((n = data.read(buf)) > 0) {
+            out.write(buf, 0, n);
+        }
     }
 
     public void writeLine(String s) throws IOException {

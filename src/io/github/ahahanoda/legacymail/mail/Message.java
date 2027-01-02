@@ -17,6 +17,10 @@ public class Message {
     public String references = "";
     public String dateText = "";
     public String body = "";
-    /** "name (size)" of each attachment; their content is never downloaded. */
-    public final List<String> attachments = new ArrayList<String>();
+    /** The HTML source, only if it was asked for and the message has any. */
+    public String html;
+    public boolean hasHtml;
+    /** The body was cut at the download limit. */
+    public boolean truncated;
+    public final List<Attachment> attachments = new ArrayList<Attachment>();
 }
